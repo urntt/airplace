@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Until a configuration mode is chosen, OneConfig mode applies when OneConfig is installed, and custom mode otherwise. Settings from 1.0.0 are kept.
 - The configuration screen shows the settings two per row, now including the placement distance, and only lets you change them in custom mode. In the other modes it shows the values that apply.
+- New mod icon: a figure placing a block in mid-air, in the style of the author's other mods.
 - The notes on the configuration screen moved into tooltips: the multiplayer warning is in the tooltips of the multiplayer mode and of the OneConfig mode, and the note that vanilla servers reject placements more than about 5 blocks away is in the tooltips of the placement distance and the maximum distance.
 
 ## [1.0.0+26.3] - 2026-10-02

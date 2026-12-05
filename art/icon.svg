@@ -1,0 +1,60 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+  <rect width="1024" height="1024" fill="none"/>
+  <g transform="translate(0 50)">
+    <!-- airplace icon: the family's hair clip, with airplace's pictogram below it -->
+    <!-- hair clip: unchanged -->
+    <g transform="translate(600 120) rotate(20 130 58) scale(1.5)">
+    <path d="M28 57
+             C28 49, 28 42, 29 36
+             C31 27, 39 23, 48 27
+             C67 35, 89 43, 105 50
+             C115 54, 115 58, 105 62
+             C89 69, 67 78, 48 86
+             C39 90, 31 86, 29 77
+             C28 70, 28 64, 28 57
+             Z"
+          fill="#ff4fa0"/>
+    <path d="M104 16 L104 69
+             C104 108, 156 108, 156 69
+             L156 16"
+          fill="none"
+          stroke="#ff4fa0"
+          stroke-width="22"
+          stroke-linecap="round"
+          stroke-linejoin="round"/>
+    <path d="M232 57
+             C232 49, 232 42, 231 36
+             C229 27, 221 23, 212 27
+             C193 35, 171 43, 155 50
+             C145 54, 145 58, 155 62
+             C171 69, 193 78, 212 86
+             C221 90, 229 86, 231 77
+             C232 70, 232 64, 232 57
+             Z"
+          fill="#ff4fa0"/>
+    </g>
+
+    <!--
+      a figure reaching out to place a block in mid-air: the block outline floats at hand height, and only the figure
+      stands on the faint ground line, so the gap below the block shows that it is in the air
+    -->
+    <g transform="translate(511 547) scale(1.4) translate(-296 -246)"
+       fill="none" stroke="#ff4fa0" stroke-linecap="round" stroke-linejoin="round">
+      <!-- head -->
+      <circle cx="180" cy="120" r="31" fill="#ff4fa0" stroke="none"/>
+      <!-- torso -->
+      <path d="M180 192 L176 278" stroke-width="62"/>
+      <!-- leading arm, reaching out toward the block -->
+      <path d="M198 198 L252 202 L300 206" stroke-width="32"/>
+      <!-- trailing arm -->
+      <path d="M160 202 L140 252 L150 300" stroke-width="32"/>
+      <!-- legs, standing -->
+      <path d="M186 290 L208 350 L214 410" stroke-width="34"/>
+      <path d="M168 292 L150 352 L140 410" stroke-width="34"/>
+      <!-- the block outline floating in mid-air at hand height -->
+      <rect x="336" y="142" width="128" height="128" rx="6" stroke-width="28"/>
+      <!-- the ground under the figure, which the block does not reach -->
+      <path d="M100 450 L252 450" stroke-width="24" opacity="0.4"/>
+    </g>
+  </g>
+</svg>

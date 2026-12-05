@@ -8,7 +8,7 @@ import org.jspecify.annotations.Nullable;
  */
 public interface AirPlaceSettings {
 	/** The current state, as switched by the toggle key. */
-	boolean enabled();
+	boolean isEnabled();
 
 	Distances distances();
 

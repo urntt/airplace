@@ -17,6 +17,8 @@ import static com.urntt.airplace.gametest.GameTestSupport.selectMode;
 import static com.urntt.airplace.gametest.GameTestSupport.unbindKey;
 import static com.urntt.airplace.gametest.GameTestSupport.use;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.urntt.airplace.AirPlaceClient;
 import com.urntt.airplace.compat.OneConfigBridge;
@@ -24,18 +26,28 @@ import com.urntt.airplace.config.AirPlaceConfigScreen;
 import com.urntt.airplace.config.AirPlaceValues;
 import com.urntt.airplace.config.ConfigMode;
 import com.urntt.airplace.config.Distances;
-import com.urntt.airplace.config.EditableSettings;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.io.Reader;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.function.Predicate;
+import javax.imageio.ImageIO;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Checks air placement, the distance adjustment, the toggle key in each configuration mode, the "open settings" key,
@@ -56,6 +68,25 @@ public final class AirPlaceClientGameTest implements FabricClientGameTest {
 	/** Placement distance in the obstruction check, and the distance from the eyes' block to the wall in front of it. */
 	private static final double OBSTRUCTED_DISTANCE = 4.0;
 	private static final int WALL_DISTANCE = 3;
+
+	/** Ticks OneConfig's mod list gets to finish its opening animation before the screenshot. */
+	private static final int ONECONFIG_OPEN_TICKS = 20;
+	/** Ticks OneConfig gets to save a change to its file. */
+	private static final int ONECONFIG_SAVE_TICKS = 100;
+	/**
+	 * OneConfig draws the name bar of an enabled mod's card in its blue, about (50, 81, 255). A pixel counts as that
+	 * blue when its blue channel is above the first value and exceeds its red one by more than the second.
+	 */
+	private static final int ONECONFIG_BLUE_MIN = 200;
+	private static final int ONECONFIG_BLUE_OVER_RED_MIN = 150;
+	/**
+	 * OneConfig draws the name bar of a disabled mod's card in grey, about (51, 59, 71). A pixel counts as that grey
+	 * when its blue and red channels differ by less than the first value and its blue channel is below the second.
+	 */
+	private static final int GREY_BLUE_RED_DIFFERENCE_MAX = 40;
+	private static final int GREY_BLUE_MAX = 120;
+	/** Smallest share of OneConfig's mod list that must turn from blue to grey. The name bar covers about 0.65% of it. */
+	private static final double NAME_BAR_SHARE_MIN = 0.003;
 
 	@Override
 	public void runTest(final ClientGameTestContext context) {
@@ -237,7 +268,7 @@ public final class AirPlaceClientGameTest implements FabricClientGameTest {
 		context.getInput().pressKey(toggleKey);
 		context.waitTick();
 		check(!isEnabled(context), "toggle key should disable air placement");
-		check(!loadSavedConfig().enabled(), "disabled state should be saved to the config file");
+		check(!loadSavedConfig().isEnabled(), "disabled state should be saved to the config file");
 		context.takeScreenshot("airplace-toggled-off");
 
 		BlockPos target = expectedTarget(context, SOUTH_WEST);
@@ -256,7 +287,7 @@ public final class AirPlaceClientGameTest implements FabricClientGameTest {
 		context.getInput().pressKey(toggleKey);
 		context.waitTick();
 		check(isEnabled(context), "toggle key should enable air placement again");
-		check(loadSavedConfig().enabled(), "enabled state should be saved to the config file");
+		check(loadSavedConfig().isEnabled(), "enabled state should be saved to the config file");
 		use(context, modifierKey);
 		checkPlaced(context, server, target, true, "using a block in mid-air after enabling air placement again");
 	}
@@ -283,7 +314,7 @@ public final class AirPlaceClientGameTest implements FabricClientGameTest {
 		context.getInput().pressKey(toggleKey);
 		context.waitTick();
 		context.takeScreenshot("airplace-toggle-in-disabled-mode");
-		check(context.computeOnClient(client -> AirPlaceClient.config().enabled()),
+		check(context.computeOnClient(client -> AirPlaceClient.config().isEnabled()),
 				"the toggle key should change nothing in disabled mode");
 		use(context, modifierKey);
 		checkPlaced(context, server, target, false, "using a block in mid-air in disabled mode");
@@ -292,8 +323,8 @@ public final class AirPlaceClientGameTest implements FabricClientGameTest {
 
 	/**
 	 * When OneConfig is installed, checks that OneConfig mode uses OneConfig's settings: air placement starts off, the
-	 * toggle key turns OneConfig's toggle on, and the mouse wheel changes OneConfig's distance, while the mod's own
-	 * settings stay as they are.
+	 * toggle key turns OneConfig's toggle on and off, and the mouse wheel changes OneConfig's distance, while the mod's
+	 * own settings stay as they are. OneConfig's mod card and file must follow every change.
 	 */
 	private static void checkOneConfigMode(final ClientGameTestContext context, final TestServerContext server,
 			final KeyMapping modifierKey, final KeyMapping toggleKey) {
@@ -311,12 +342,13 @@ public final class AirPlaceClientGameTest implements FabricClientGameTest {
 
 		context.getInput().pressKey(toggleKey);
 		context.waitTick();
-		check(context.computeOnClient(client -> OneConfigBridge.settings().orElseThrow().enabled()),
-				"in OneConfig mode the toggle key should turn on OneConfig's toggle");
-		check(context.computeOnClient(client -> AirPlaceClient.config().enabled()),
+		check(oneConfigEnabled(context), "in OneConfig mode the toggle key should turn on OneConfig's toggle");
+		check(context.computeOnClient(client -> AirPlaceClient.config().isEnabled()),
 				"the toggle key should leave the custom state alone in OneConfig mode");
 		use(context, modifierKey);
 		checkPlaced(context, server, target, true, "using a block in mid-air in OneConfig mode");
+		Path listOn = screenshotOneConfigList(context, "on");
+		checkSavedOneConfig(context, "the toggle on", saved -> saved.get(OneConfigBridge.ENABLED_PROPERTY).getAsBoolean());
 
 		context.getInput().holdKey(modifierKey);
 		context.getInput().scroll(1);
@@ -327,13 +359,132 @@ public final class AirPlaceClientGameTest implements FabricClientGameTest {
 		GameTestSupport.LOGGER.info("In OneConfig mode, scrolling moved OneConfig's distance to {}", oneConfigDistance);
 		check(oneConfigDistance == 3.1, "in OneConfig mode the mouse wheel should change OneConfig's distance");
 		check(customDistance(context) == 3.0, "the mouse wheel should leave the custom distance alone in OneConfig mode");
+		checkSavedOneConfig(context, "the distance 3.10", saved -> Distances.toHundredths(
+				saved.get(OneConfigBridge.DISTANCE_PROPERTY).getAsDouble()) == Distances.toHundredths(3.1));
 
-		context.runOnClient(client -> {
-			EditableSettings oneConfig = OneConfigBridge.settings().orElseThrow();
-			oneConfig.setEnabled(AirPlaceValues.ONECONFIG_DEFAULTS.enabled());
-			oneConfig.setDistances(AirPlaceValues.ONECONFIG_DEFAULTS.distances());
-		});
+		context.getInput().pressKey(toggleKey);
+		context.waitTick();
+		check(!oneConfigEnabled(context), "in OneConfig mode the toggle key should turn OneConfig's toggle off again");
+		Path listOff = screenshotOneConfigList(context, "off");
+		checkSavedOneConfig(context, "the toggle off", saved -> !saved.get(OneConfigBridge.ENABLED_PROPERTY).getAsBoolean());
+		checkNameBarSwitched(listOn, listOff);
+
+		context.runOnClient(client -> OneConfigBridge.settings().orElseThrow()
+				.setDistances(AirPlaceValues.ONECONFIG_DEFAULTS.distances()));
 		selectMode(context, ConfigMode.CUSTOM);
+	}
+
+	private static boolean oneConfigEnabled(final ClientGameTestContext context) {
+		return context.computeOnClient(client -> OneConfigBridge.settings().orElseThrow().isEnabled());
+	}
+
+	/** Opens OneConfig's mod list, takes a screenshot of it, and closes it again. */
+	private static Path screenshotOneConfigList(final ClientGameTestContext context, final String state) {
+		context.runOnClient(client -> OneConfigScreens.openModList());
+		context.waitFor(client -> client.gui.screen() != null);
+		// Keep the cursor off the card, so that no hover effect changes its colours.
+		context.getInput().setCursorPos(0, 0);
+		context.waitTicks(ONECONFIG_OPEN_TICKS);
+		Path screenshot = context.takeScreenshot("airplace-oneconfig-card-" + state);
+		context.setScreen(() -> null);
+		return screenshot;
+	}
+
+	/**
+	 * Waits until OneConfig's file holds what {@code saved} expects, and fails if it does not within
+	 * {@link #ONECONFIG_SAVE_TICKS}; OneConfig saves a change on its own, a little later.
+	 */
+	private static void checkSavedOneConfig(final ClientGameTestContext context, final String what,
+			final Predicate<JsonObject> saved) {
+		Path file = FabricLoader.getInstance().getConfigDir().resolve(OneConfigBridge.CONFIG_FILE_NAME);
+		boolean matches = savedOneConfigMatches(file, saved);
+		for (int tick = 0; !matches && tick < ONECONFIG_SAVE_TICKS; tick++) {
+			context.waitTick();
+			matches = savedOneConfigMatches(file, saved);
+		}
+		check(matches, "OneConfig should save " + what + " to " + file.getFileName() + ", but it holds "
+				+ savedOneConfig(file));
+	}
+
+	private static boolean savedOneConfigMatches(final Path file, final Predicate<JsonObject> saved) {
+		JsonObject object = savedOneConfig(file);
+		try {
+			return object != null && saved.test(object);
+		} catch (RuntimeException e) {
+			return false;
+		}
+	}
+
+	/** The contents of OneConfig's file, or {@code null} while it cannot be read. */
+	private static @Nullable JsonObject savedOneConfig(final Path file) {
+		try (Reader reader = Files.newBufferedReader(file)) {
+			return JsonParser.parseReader(reader).getAsJsonObject();
+		} catch (IOException | RuntimeException e) {
+			return null;
+		}
+	}
+
+	/**
+	 * Checks that the name bar of the mod's card in OneConfig's mod list followed the toggle key: it is the area that
+	 * is OneConfig's blue in the screenshot taken with the toggle on and grey in the one taken with the toggle off.
+	 * The rest of the list looks the same in both, including the highlighted "Mods" entry and the blue dot on the
+	 * card, which stay blue.
+	 *
+	 * <p>The check depends on how OneConfig draws its mod list, not on the mod icon. If it fails after a OneConfig
+	 * update, look at the screenshots to tell a changed look from a card that no longer follows the toggle.
+	 */
+	private static void checkNameBarSwitched(final Path on, final Path off) {
+		BufferedImage onImage = readImage(on);
+		BufferedImage offImage = readImage(off);
+		int width = onImage.getWidth();
+		int height = onImage.getHeight();
+		check(offImage.getWidth() == width && offImage.getHeight() == height,
+				"the screenshots of OneConfig's mod list should have the same size");
+
+		int switched = 0;
+		int minX = width;
+		int minY = height;
+		int maxX = -1;
+		int maxY = -1;
+		for (int y = 0; y < height; y++) {
+			for (int x = 0; x < width; x++) {
+				if (isOneConfigBlue(onImage.getRGB(x, y)) && isGrey(offImage.getRGB(x, y))) {
+					switched++;
+					minX = Math.min(minX, x);
+					minY = Math.min(minY, y);
+					maxX = Math.max(maxX, x);
+					maxY = Math.max(maxY, y);
+				}
+			}
+		}
+
+		double share = switched / (double) (width * height);
+		String found = switched + " pixels (" + String.format(Locale.ROOT, "%.2f", share * 100) + "% of the screenshot)"
+				+ (switched > 0 ? " in (" + minX + ", " + minY + ")-(" + maxX + ", " + maxY + ")" : "");
+		GameTestSupport.LOGGER.info("Area of OneConfig's mod list that is blue with the toggle on and grey with it off: {}", found);
+		check(share >= NAME_BAR_SHARE_MIN, "the name bar of the mod's card in OneConfig's mod list should be blue with "
+				+ "the toggle on and grey with it off, but only " + found + " changed that way; see " + on.getFileName()
+				+ " and " + off.getFileName());
+	}
+
+	private static BufferedImage readImage(final Path path) {
+		try {
+			return Objects.requireNonNull(ImageIO.read(path.toFile()), "not an image: " + path);
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	private static boolean isOneConfigBlue(final int rgb) {
+		int red = rgb >> 16 & 0xFF;
+		int blue = rgb & 0xFF;
+		return blue > ONECONFIG_BLUE_MIN && blue - red > ONECONFIG_BLUE_OVER_RED_MIN;
+	}
+
+	private static boolean isGrey(final int rgb) {
+		int red = rgb >> 16 & 0xFF;
+		int blue = rgb & 0xFF;
+		return Math.abs(blue - red) < GREY_BLUE_RED_DIFFERENCE_MAX && blue < GREY_BLUE_MAX;
 	}
 
 	/** Checks that the "open settings" key binding opens the configuration screen. */

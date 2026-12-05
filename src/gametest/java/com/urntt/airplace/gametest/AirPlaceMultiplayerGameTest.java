@@ -113,7 +113,7 @@ public final class AirPlaceMultiplayerGameTest implements FabricClientGameTest {
 		checkPlaced(context, server, east, true, "using a block in mid-air on a server in OneConfig mode");
 
 		context.runOnClient(client -> OneConfigBridge.settings().orElseThrow()
-				.setEnabled(AirPlaceValues.ONECONFIG_DEFAULTS.enabled()));
+				.setEnabled(AirPlaceValues.ONECONFIG_DEFAULTS.isEnabled()));
 		configure(context, config -> config.setMode(ConfigMode.CUSTOM));
 	}
 }

@@ -79,7 +79,7 @@ public final class AirPlaceController {
 	 */
 	public boolean isActive() {
 		AirPlaceSettings settings = this.settings.get();
-		return settings.enabled() && this.isAllowed(settings);
+		return settings.isEnabled() && this.isAllowed(settings);
 	}
 
 	/**
@@ -115,7 +115,7 @@ public final class AirPlaceController {
 			return ToggleResult.BLOCKED;
 		}
 		EditableSettings settings = editable.get();
-		boolean enabled = !settings.enabled();
+		boolean enabled = !settings.isEnabled();
 		settings.setEnabled(enabled);
 		return enabled ? ToggleResult.ON : ToggleResult.OFF;
 	}

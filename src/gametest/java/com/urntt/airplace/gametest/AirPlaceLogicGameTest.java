@@ -117,11 +117,11 @@ public final class AirPlaceLogicGameTest implements FabricClientGameTest {
 		AirPlaceConfig config = AirPlaceConfig.load(directory.resolve("defaults.json"));
 		check(AirPlaceValues.copyOf(config).equals(AirPlaceValues.DEFAULTS), "the defaults should be "
 				+ AirPlaceValues.DEFAULTS + ", got " + AirPlaceValues.copyOf(config));
-		check(config.enabled(), "air placement should be enabled by default");
+		check(config.isEnabled(), "air placement should be enabled by default");
 		check(config.sceneRules().equals(new SceneRules(true, true, false, false, MultiplayerMode.DISABLED, List.of())),
 				"both scene defaults should be on, nothing reset, and every server ruled out by default");
 		check(config.storedMode() == null, "no mode should be chosen by default");
-		check(!AirPlaceValues.ONECONFIG_DEFAULTS.enabled() && AirPlaceValues.ONECONFIG_DEFAULTS.sceneRules() == null,
+		check(!AirPlaceValues.ONECONFIG_DEFAULTS.isEnabled() && AirPlaceValues.ONECONFIG_DEFAULTS.sceneRules() == null,
 				"OneConfig's settings should start off and without scene rules");
 		check(AirPlaceValues.ONECONFIG_DEFAULTS.distances().equals(Distances.DEFAULTS),
 				"OneConfig's distances should have the same defaults");
@@ -140,7 +140,7 @@ public final class AirPlaceLogicGameTest implements FabricClientGameTest {
 
 		AirPlaceConfig config = AirPlaceConfig.load(path);
 		check(config.storedMode() == null, "a file without a mode should count as no choice");
-		check(!config.enabled() && config.sceneRules().resetOnWorldExit(), "existing settings should be kept");
+		check(!config.isEnabled() && config.sceneRules().resetOnWorldExit(), "existing settings should be kept");
 		check(config.multiplayerMode() == MultiplayerMode.DISABLED, "an unknown multiplayer mode should fall back to disabled");
 		check(config.servers().equals(List.of("a.example.com")), "entries should be trimmed and blanks dropped");
 		check(config.distances().equals(new Distances(9.88, 6, Distances.DISTANCE_LIMIT, Distances.MIN_SCROLL_STEP)),
@@ -182,7 +182,7 @@ public final class AirPlaceLogicGameTest implements FabricClientGameTest {
 		controller.onJoin(SERVER_A);
 		check(!controller.isAllowed(), "the disabled multiplayer mode should rule out every server");
 		check(controller.toggle() == AirPlaceController.ToggleResult.BLOCKED, "toggling should be blocked");
-		check(config.enabled(), "a blocked toggle should leave the state unchanged");
+		check(config.isEnabled(), "a blocked toggle should leave the state unchanged");
 
 		config.setServers(List.of("a.example.com"));
 		config.setMultiplayerMode(MultiplayerMode.WHITELIST);
@@ -213,7 +213,7 @@ public final class AirPlaceLogicGameTest implements FabricClientGameTest {
 		check(config.editable().isEmpty(), "nothing should be editable in disabled mode");
 		check(!controller.isActive(), "air placement should be off in disabled mode");
 		check(controller.toggle() == AirPlaceController.ToggleResult.UNAVAILABLE, "toggling should be unavailable");
-		check(config.enabled(), "the custom state should be left alone in disabled mode");
+		check(config.isEnabled(), "the custom state should be left alone in disabled mode");
 	}
 
 	/**
@@ -232,7 +232,7 @@ public final class AirPlaceLogicGameTest implements FabricClientGameTest {
 		check(controller.isActive(), "even an unknown server should be allowed");
 		controller.onDisconnect();
 		controller.onJoin(Scene.SINGLEPLAYER);
-		check(settings.enabled(), "nothing should be reset without scene rules");
+		check(settings.isEnabled(), "nothing should be reset without scene rules");
 	}
 
 	private static void checkResetRules(final Path directory) {
@@ -244,26 +244,26 @@ public final class AirPlaceLogicGameTest implements FabricClientGameTest {
 		// A fresh controller stands for a game that has just started.
 		AirPlaceController controller = new AirPlaceController(config::effective, config::editable);
 		controller.onJoin(SERVER_A);
-		check(!config.enabled(), "a ruled-out server should not apply the game exit reset");
+		check(!config.isEnabled(), "a ruled-out server should not apply the game exit reset");
 		controller.onDisconnect();
 		controller.onJoin(Scene.SINGLEPLAYER);
-		check(config.enabled(), "the first allowed world after starting should restore the default");
+		check(config.isEnabled(), "the first allowed world after starting should restore the default");
 		controller.onDisconnect();
 		config.setEnabled(false);
 		controller.onJoin(Scene.SINGLEPLAYER);
-		check(!config.enabled(), "later worlds should keep the state without reset on world exit");
+		check(!config.isEnabled(), "later worlds should keep the state without reset on world exit");
 		controller.onDisconnect();
 
 		config.setResetOnWorldExit(true);
 		controller.onJoin(Scene.SINGLEPLAYER);
-		check(config.enabled(), "reset on world exit should restore the singleplayer default");
+		check(config.isEnabled(), "reset on world exit should restore the singleplayer default");
 		controller.onDisconnect();
 
 		config.setMultiplayerMode(MultiplayerMode.WHITELIST);
 		config.setServers(List.of("a.example.com"));
 		config.setMultiplayerDefault(false);
 		controller.onJoin(SERVER_A);
-		check(!config.enabled(), "an allowed server should restore the server default");
+		check(!config.isEnabled(), "an allowed server should restore the server default");
 		controller.onDisconnect();
 	}
 
@@ -293,11 +293,11 @@ public final class AirPlaceLogicGameTest implements FabricClientGameTest {
 
 	/** Editable settings without scene rules, held in memory, as OneConfig's are. */
 	private static final class MemorySettings implements EditableSettings {
-		private boolean enabled = AirPlaceValues.ONECONFIG_DEFAULTS.enabled();
+		private boolean enabled = AirPlaceValues.ONECONFIG_DEFAULTS.isEnabled();
 		private Distances distances = AirPlaceValues.ONECONFIG_DEFAULTS.distances();
 
 		@Override
-		public boolean enabled() {
+		public boolean isEnabled() {
 			return this.enabled;
 		}
 

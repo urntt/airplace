@@ -115,7 +115,7 @@ public final class AirPlaceConfig implements EditableSettings {
 	}
 
 	@Override
-	public boolean enabled() {
+	public boolean isEnabled() {
 		return this.settings.enabled;
 	}
 
@@ -200,7 +200,7 @@ public final class AirPlaceConfig implements EditableSettings {
 	private static final class Settings {
 		/** The mode the player chose, or {@code null} until then; Gson leaves it out of the file while it is. */
 		private @Nullable ConfigMode mode;
-		private boolean enabled = AirPlaceValues.DEFAULTS.enabled();
+		private boolean enabled = AirPlaceValues.DEFAULTS.isEnabled();
 		private boolean singleplayerDefault = SceneRules.DEFAULTS.singleplayerDefault();
 		private boolean multiplayerDefault = SceneRules.DEFAULTS.multiplayerDefault();
 		private boolean resetOnWorldExit = SceneRules.DEFAULTS.resetOnWorldExit();

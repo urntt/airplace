@@ -164,7 +164,7 @@ final class GameTestSupport {
 	}
 
 	static boolean isEnabled(final ClientGameTestContext context) {
-		return effective(context).enabled();
+		return effective(context).isEnabled();
 	}
 
 	static double distance(final ClientGameTestContext context) {

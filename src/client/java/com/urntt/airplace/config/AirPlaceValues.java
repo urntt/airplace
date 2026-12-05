@@ -24,8 +24,13 @@ public record AirPlaceValues(boolean enabled, Distances distances, @Nullable Sce
 	/** Applied in disabled mode: air placement is off, and nothing would turn it on. */
 	public static final AirPlaceValues DISABLED = new AirPlaceValues(false, Distances.DEFAULTS, SceneRules.DEFAULTS);
 
+	@Override
+	public boolean isEnabled() {
+		return this.enabled;
+	}
+
 	/** Copies the current values of {@code settings}. */
 	public static AirPlaceValues copyOf(final AirPlaceSettings settings) {
-		return new AirPlaceValues(settings.enabled(), settings.distances(), settings.sceneRules());
+		return new AirPlaceValues(settings.isEnabled(), settings.distances(), settings.sceneRules());
 	}
 }

@@ -12,7 +12,7 @@
 	"options.airplace.mode.custom": "Custom",
 	"options.airplace.mode.custom.description": "The settings below apply.",
 	"options.airplace.mode.oneconfig": "OneConfig",
-	"options.airplace.mode.oneconfig.description": "The settings are managed in OneConfig, and the toggle key and the mouse wheel change them there. There, air placement is off until you turn it on with the mod's toggle, and then applies in singleplayer and on every server; use OneConfig profiles to change the settings for a server. The settings below show what OneConfig applies and cannot be changed here.",
+	"options.airplace.mode.oneconfig.description": "Settings come from OneConfig, and the toggle key and mouse wheel change them there. Air placement is off there until you turn on the mod's toggle, then applies in singleplayer and on every server; use OneConfig profiles to vary it by server.",
 	"options.airplace.mode.oneconfig.missing": "OneConfig mode is selected, but OneConfig is not installed, so the settings below apply.",
 	"options.airplace.open_oneconfig": "Open in OneConfig",
 	"options.airplace.section.current": "Current State",

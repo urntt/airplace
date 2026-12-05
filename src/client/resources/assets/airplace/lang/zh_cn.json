@@ -12,7 +12,7 @@
 	"options.airplace.mode.custom": "自定义",
 	"options.airplace.mode.custom.description": "使用下方的设置。",
 	"options.airplace.mode.oneconfig": "OneConfig",
-	"options.airplace.mode.oneconfig.description": "设置由 OneConfig 管理，切换快捷键和鼠标滚轮也会修改 OneConfig 里的设置。在 OneConfig 中，空中放置默认关闭，用模组卡片上的开关打开后，在单人模式和所有服务器上都会生效；要为某个服务器使用不同设置，请使用 OneConfig 的配置档。下方显示 OneConfig 当前应用的设置，无法在这里修改。",
+	"options.airplace.mode.oneconfig.description": "设置来自 OneConfig，切换快捷键和鼠标滚轮也会修改那里的设置。空中放置在 OneConfig 中默认关闭，打开模组的开关后在单人模式和所有服务器上都生效；可用 OneConfig 配置档按服务器区分。",
 	"options.airplace.mode.oneconfig.missing": "已选择 OneConfig 模式，但未安装 OneConfig，因此使用下方的设置。",
 	"options.airplace.open_oneconfig": "在 OneConfig 中打开",
 	"options.airplace.section.current": "当前状态",

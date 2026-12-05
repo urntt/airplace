@@ -112,7 +112,12 @@ public final class AirPlaceConfigScreenGameTest implements FabricClientGameTest 
 			check(AirPlaceConfig.load(AirPlaceConfig.defaultPath()).storedMode() == expected, "the " + expected + " mode should be saved");
 			checkSettingWidgets(context, config, expected);
 			parkCursor(context);
-			context.takeScreenshot("airplace-config-" + expected.name().toLowerCase(Locale.ROOT));
+			String mode = expected.name().toLowerCase(Locale.ROOT);
+			context.takeScreenshot("airplace-config-" + mode);
+			// The mode's description, the longest tooltips, must fit on the smallest window (854 x 480) in English.
+			hoverWidget(context, widget -> widget instanceof CycleButton<?> cycle && cycle.getValue() instanceof ConfigMode);
+			context.takeScreenshot("airplace-config-" + mode + "-tooltip-mode");
+			parkCursor(context);
 
 			AirPlaceValues applied = context.computeOnClient(client -> AirPlaceValues.copyOf(config.effective()));
 			switch (expected) {
@@ -171,12 +176,14 @@ public final class AirPlaceConfigScreenGameTest implements FabricClientGameTest 
 	}
 
 	/**
-	 * Hovers the settings whose tooltips carry the notes: the maximum distance, which notes the range vanilla servers
-	 * accept, and the multiplayer mode, which carries the multiplayer warning.
+	 * Hovers the settings whose tooltips carry the notes: the placement distance and the maximum distance, which note
+	 * the range vanilla servers accept, and the multiplayer mode, which carries the multiplayer warning.
 	 */
 	private static void screenshotTooltips(final ClientGameTestContext context, final String language) {
 		context.setScreen(() -> new AirPlaceConfigScreen(null));
 		parkCursor(context);
+		hoverWidget(context, widget -> widget instanceof AbstractSliderButton && containsKey(widget, SettingKeys.DISTANCE));
+		context.takeScreenshot("airplace-config-" + language + "-tooltip-distance");
 		hoverWidget(context, widget -> widget instanceof AbstractSliderButton && containsKey(widget, SettingKeys.MAX_DISTANCE));
 		context.takeScreenshot("airplace-config-" + language + "-tooltip-max-distance");
 
@@ -261,7 +268,7 @@ public final class AirPlaceConfigScreenGameTest implements FabricClientGameTest 
 					.map(widget -> (Boolean) ((CycleButton<?>) widget).getValue())
 					.findFirst()
 					.orElseThrow();
-			check(shown == config.effective().enabled(), "the Air Place toggle should show the state that applies in "
+			check(shown == config.effective().isEnabled(), "the Air Place toggle should show the state that applies in "
 					+ mode + " mode");
 		});
 	}

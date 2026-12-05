@@ -56,7 +56,7 @@ public final class AirPlaceConfigScreen extends OptionsSubScreen {
 		}
 
 		this.list.addHeader(Component.translatable(SettingKeys.SECTION_CURRENT));
-		this.list.addBig(toggle(SettingKeys.ENABLED, shown.enabled(), editable, this.config::setEnabled));
+		this.list.addBig(toggle(SettingKeys.ENABLED, shown.isEnabled(), editable, this.config::setEnabled));
 
 		this.addDistances(shown.distances(), editable);
 

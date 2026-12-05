@@ -1,6 +1,8 @@
 package com.urntt.airplace;
 
-import com.urntt.airplace.config.AirPlaceConfig;
+import com.urntt.airplace.config.Distances;
+import com.urntt.airplace.config.EditableSettings;
+import com.urntt.airplace.config.SettingKeys;
 import java.util.Locale;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionContext;
 import net.minecraft.client.Minecraft;
@@ -25,9 +27,8 @@ import org.jspecify.annotations.Nullable;
  * result is handed to vanilla's item use, which then places the block as if the player had clicked that face.
  */
 public final class AirPlacement {
-	/** Translation key of the placement distance's name, shared by the action bar message and the settings. */
-	public static final String DISTANCE_NAME_KEY = "options.airplace.distance";
-	public static final Component DISTANCE_NAME = Component.translatable(DISTANCE_NAME_KEY);
+	/** Name of the placement distance in the action bar message, shared with the settings. */
+	public static final Component DISTANCE_NAME = Component.translatable(SettingKeys.DISTANCE);
 
 	private AirPlacement() {
 	}
@@ -55,7 +56,8 @@ public final class AirPlacement {
 			return null;
 		}
 
-		HitResult hitResult = cameraEntity.pick(AirPlaceClient.config().distance(), partialTicks, false);
+		double distance = AirPlaceClient.config().effective().distances().distance();
+		HitResult hitResult = cameraEntity.pick(distance, partialTicks, false);
 		if (!(hitResult instanceof BlockHitResult miss) || miss.getType() != HitResult.Type.MISS) {
 			return null;
 		}
@@ -82,19 +84,21 @@ public final class AirPlacement {
 
 	/**
 	 * Handles mouse wheel notches that vanilla would use to switch hotbar slots. While the Air Place mode is on, they
-	 * change the placement distance by the scroll step each, and the action bar shows the new distance.
+	 * change the placement distance in the settings of the configuration mode by the scroll step each, and the action
+	 * bar shows the new distance.
 	 *
 	 * @return whether the notches were used, so the hotbar selection must stay unchanged
 	 */
 	public static boolean scroll(final Minecraft minecraft, final int wheel) {
 		LocalPlayer player = minecraft.player;
-		if (player == null || !isModeOn(minecraft)) {
+		EditableSettings settings = AirPlaceClient.config().editable().orElse(null);
+		if (player == null || settings == null || !isModeOn(minecraft)) {
 			return false;
 		}
 
-		AirPlaceConfig config = AirPlaceClient.config();
-		double distance = config.setDistance(config.distance() + wheel * config.scrollStep());
-		player.sendOverlayMessage(Options.genericValueLabel(DISTANCE_NAME, Component.literal(format(distance))));
+		Distances distances = settings.updateDistances(current -> current.scrolled(wheel));
+		player.sendOverlayMessage(Options.genericValueLabel(DISTANCE_NAME,
+				Component.literal(format(distances.distance()))));
 		return true;
 	}
 

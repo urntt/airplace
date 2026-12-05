@@ -6,23 +6,26 @@ import static com.urntt.airplace.gametest.GameTestSupport.check;
 import static com.urntt.airplace.gametest.GameTestSupport.checkPlaced;
 import static com.urntt.airplace.gametest.GameTestSupport.configure;
 import static com.urntt.airplace.gametest.GameTestSupport.distance;
+import static com.urntt.airplace.gametest.GameTestSupport.effective;
 import static com.urntt.airplace.gametest.GameTestSupport.expectedTarget;
 import static com.urntt.airplace.gametest.GameTestSupport.isEnabled;
 import static com.urntt.airplace.gametest.GameTestSupport.loadSavedConfig;
 import static com.urntt.airplace.gametest.GameTestSupport.modifierKey;
 import static com.urntt.airplace.gametest.GameTestSupport.outlinePos;
 import static com.urntt.airplace.gametest.GameTestSupport.prepareWorld;
+import static com.urntt.airplace.gametest.GameTestSupport.selectMode;
 import static com.urntt.airplace.gametest.GameTestSupport.unbindKey;
 import static com.urntt.airplace.gametest.GameTestSupport.use;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.urntt.airplace.AirPlaceClient;
+import com.urntt.airplace.compat.OneConfigBridge;
 import com.urntt.airplace.config.AirPlaceConfigScreen;
-import com.urntt.airplace.config.MultiplayerMode;
-import com.urntt.airplace.config.ServerListScreen;
-import java.util.List;
+import com.urntt.airplace.config.AirPlaceValues;
+import com.urntt.airplace.config.ConfigMode;
+import com.urntt.airplace.config.Distances;
+import com.urntt.airplace.config.EditableSettings;
 import java.util.Objects;
-import java.util.concurrent.CompletableFuture;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
@@ -35,8 +38,8 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * Checks air placement, the distance adjustment, the toggle key, the reset on world exit, and the settings screens
- * in singleplayer worlds.
+ * Checks air placement, the distance adjustment, the toggle key in each configuration mode, the "open settings" key,
+ * and the reset on world exit in singleplayer worlds.
  */
 @SuppressWarnings("UnstableApiUsage")
 public final class AirPlaceClientGameTest implements FabricClientGameTest {
@@ -46,15 +49,13 @@ public final class AirPlaceClientGameTest implements FabricClientGameTest {
 	private static final float NORTH = 180.0F;
 	private static final float EAST = -90.0F;
 	private static final float SOUTH_WEST = 45.0F;
+	private static final float SOUTH_EAST = -45.0F;
+	private static final float NORTH_WEST = 135.0F;
 	/** A placement distance vanilla servers reject: the target block is more than 5.5 blocks from the eyes. */
 	private static final double OUT_OF_RANGE_DISTANCE = 7.0;
 	/** Placement distance in the obstruction check, and the distance from the eyes' block to the wall in front of it. */
 	private static final double OBSTRUCTED_DISTANCE = 4.0;
 	private static final int WALL_DISTANCE = 3;
-	/** Cursor position, in window pixels from the left, over the settings list but beside its widgets. */
-	private static final double LIST_MARGIN_CURSOR_X = 10.0;
-	/** Ticks to wait after scrolling the settings list before taking a screenshot. */
-	private static final int SCROLL_SETTLE_TICKS = 5;
 
 	@Override
 	public void runTest(final ClientGameTestContext context) {
@@ -63,6 +64,7 @@ public final class AirPlaceClientGameTest implements FabricClientGameTest {
 		check(modifierKey.getDefaultKey().equals(InputConstants.getKey("key.keyboard.r")), "the modifier key should default to R");
 		check(context.computeOnClient(client -> modifierKey.isDefault()), "the modifier key should be bound to its default");
 		check(distance(context) == 3.0, "the placement distance should default to 3.00");
+		selectMode(context, ConfigMode.CUSTOM);
 
 		KeyMapping toggleKey = bindKey(context, AirPlaceClient.TOGGLE_KEY_NAME, "key.keyboard.j");
 		KeyMapping openSettingsKey = bindKey(context, AirPlaceClient.OPEN_SETTINGS_KEY_NAME, "key.keyboard.k");
@@ -77,7 +79,9 @@ public final class AirPlaceClientGameTest implements FabricClientGameTest {
 			checkOutOfVanillaRange(context, server, modifierKey);
 			checkObstructedRay(context, server, modifierKey);
 			checkToggle(context, server, modifierKey, toggleKey);
-			checkSettingsScreens(context, openSettingsKey);
+			checkDisabledMode(context, server, modifierKey, toggleKey);
+			checkOneConfigMode(context, server, modifierKey, toggleKey);
+			checkOpenSettingsKey(context, openSettingsKey);
 
 			// Leave this world disabled to check the reset on world exit below.
 			configure(context, config -> config.setResetOnWorldExit(true));
@@ -158,7 +162,7 @@ public final class AirPlaceClientGameTest implements FabricClientGameTest {
 		context.waitTick();
 		check(distance(context) == 4.5, "the distance should stop at the 4.50 maximum, got " + distance(context));
 		context.getInput().releaseKey(modifierKey);
-		check(loadSavedConfig().distance() == 4.5, "the distance should be saved to the config file");
+		check(loadSavedConfig().distances().distance() == 4.5, "the distance should be saved to the config file");
 
 		context.getInput().scroll(1);
 		context.waitTick();
@@ -177,7 +181,7 @@ public final class AirPlaceClientGameTest implements FabricClientGameTest {
 		context.waitTick();
 		check(distance(context) == 0.0, "the distance should stop at the 0.00 minimum, got " + distance(context));
 		context.getInput().releaseKey(modifierKey);
-		configure(context, config -> config.setDistance(3.0));
+		configure(context, config -> config.updateDistances(d -> d.withDistance(3.0)));
 	}
 
 	/**
@@ -186,10 +190,8 @@ public final class AirPlaceClientGameTest implements FabricClientGameTest {
 	 */
 	private static void checkOutOfVanillaRange(final ClientGameTestContext context, final TestServerContext server,
 			final KeyMapping modifierKey) {
-		configure(context, config -> {
-			config.setMaxDistance(OUT_OF_RANGE_DISTANCE);
-			config.setDistance(OUT_OF_RANGE_DISTANCE);
-		});
+		configure(context, config -> config.updateDistances(
+				d -> d.withMaxDistance(OUT_OF_RANGE_DISTANCE).withDistance(OUT_OF_RANGE_DISTANCE)));
 		BlockPos target = expectedTarget(context, NORTH);
 		context.getInput().holdKey(modifierKey);
 		check(target.equals(airTarget(context)), "there should be an air target at the out-of-range distance");
@@ -197,10 +199,7 @@ public final class AirPlaceClientGameTest implements FabricClientGameTest {
 		use(context, modifierKey);
 		checkPlaced(context, server, target, false, "placing " + OUT_OF_RANGE_DISTANCE + " blocks away");
 
-		configure(context, config -> {
-			config.setMaxDistance(4.5);
-			config.setDistance(3.0);
-		});
+		configure(context, config -> config.setDistances(Distances.DEFAULTS));
 	}
 
 	/**
@@ -209,7 +208,7 @@ public final class AirPlaceClientGameTest implements FabricClientGameTest {
 	 */
 	private static void checkObstructedRay(final ClientGameTestContext context, final TestServerContext server,
 			final KeyMapping modifierKey) {
-		configure(context, config -> config.setDistance(OBSTRUCTED_DISTANCE));
+		configure(context, config -> config.updateDistances(d -> d.withDistance(OBSTRUCTED_DISTANCE)));
 		BlockPos behindWall = expectedTarget(context, EAST);
 		BlockPos eyes = context.computeOnClient(client -> BlockPos.containing(client.player.getEyePosition()));
 		BlockPos wall = eyes.relative(Direction.EAST, WALL_DISTANCE);
@@ -226,7 +225,7 @@ public final class AirPlaceClientGameTest implements FabricClientGameTest {
 		use(context, modifierKey);
 		checkPlaced(context, server, behindWall, false, "using a block at a wall with the modifier key held, behind the wall");
 		checkPlaced(context, server, wall.relative(Direction.WEST), true, "using a block at a wall with the modifier key held, in front of the wall");
-		configure(context, config -> config.setDistance(3.0));
+		configure(context, config -> config.updateDistances(d -> d.withDistance(3.0)));
 	}
 
 	/**
@@ -238,7 +237,7 @@ public final class AirPlaceClientGameTest implements FabricClientGameTest {
 		context.getInput().pressKey(toggleKey);
 		context.waitTick();
 		check(!isEnabled(context), "toggle key should disable air placement");
-		check(!loadSavedConfig().isEnabled(), "disabled state should be saved to the config file");
+		check(!loadSavedConfig().enabled(), "disabled state should be saved to the config file");
 		context.takeScreenshot("airplace-toggled-off");
 
 		BlockPos target = expectedTarget(context, SOUTH_WEST);
@@ -257,76 +256,95 @@ public final class AirPlaceClientGameTest implements FabricClientGameTest {
 		context.getInput().pressKey(toggleKey);
 		context.waitTick();
 		check(isEnabled(context), "toggle key should enable air placement again");
-		check(loadSavedConfig().isEnabled(), "enabled state should be saved to the config file");
+		check(loadSavedConfig().enabled(), "enabled state should be saved to the config file");
 		use(context, modifierKey);
 		checkPlaced(context, server, target, true, "using a block in mid-air after enabling air placement again");
 	}
 
 	/**
-	 * Opens the settings with the key binding, checks that the minimum and maximum distance keep each other in
-	 * order, then takes screenshots of both settings screens in English and in Simplified Chinese.
+	 * Checks that disabled mode turns air placement and the distance adjustment off, and that the toggle key changes
+	 * nothing there.
 	 */
-	private static void checkSettingsScreens(final ClientGameTestContext context, final KeyMapping openSettingsKey) {
+	private static void checkDisabledMode(final ClientGameTestContext context, final TestServerContext server,
+			final KeyMapping modifierKey, final KeyMapping toggleKey) {
+		selectMode(context, ConfigMode.DISABLED);
+		BlockPos target = expectedTarget(context, SOUTH_EAST);
+		context.getInput().holdKey(modifierKey);
+		check(airTarget(context) == null, "there should be no air target in disabled mode");
+		int slot = selectedSlot(context);
+		context.getInput().scroll(1);
+		context.waitTick();
+		check(selectedSlot(context) != slot, "scrolling should change the hotbar slot in disabled mode");
+		context.getInput().scroll(-1);
+		context.waitTick();
+		context.getInput().releaseKey(modifierKey);
+		check(customDistance(context) == 3.0, "scrolling in disabled mode should not change the distance");
+
+		context.getInput().pressKey(toggleKey);
+		context.waitTick();
+		context.takeScreenshot("airplace-toggle-in-disabled-mode");
+		check(context.computeOnClient(client -> AirPlaceClient.config().enabled()),
+				"the toggle key should change nothing in disabled mode");
+		use(context, modifierKey);
+		checkPlaced(context, server, target, false, "using a block in mid-air in disabled mode");
+		selectMode(context, ConfigMode.CUSTOM);
+	}
+
+	/**
+	 * When OneConfig is installed, checks that OneConfig mode uses OneConfig's settings: air placement starts off, the
+	 * toggle key turns OneConfig's toggle on, and the mouse wheel changes OneConfig's distance, while the mod's own
+	 * settings stay as they are.
+	 */
+	private static void checkOneConfigMode(final ClientGameTestContext context, final TestServerContext server,
+			final KeyMapping modifierKey, final KeyMapping toggleKey) {
+		if (!OneConfigBridge.isAvailable()) {
+			GameTestSupport.LOGGER.info("OneConfig is not installed, so OneConfig mode is not checked");
+			return;
+		}
+		selectMode(context, ConfigMode.ONECONFIG);
+		check(effective(context).equals(AirPlaceValues.ONECONFIG_DEFAULTS),
+				"OneConfig mode should start with OneConfig's defaults, got " + effective(context));
+		BlockPos target = expectedTarget(context, NORTH_WEST);
+		context.getInput().holdKey(modifierKey);
+		check(airTarget(context) == null, "air placement should be off in OneConfig mode until turned on there");
+		context.getInput().releaseKey(modifierKey);
+
+		context.getInput().pressKey(toggleKey);
+		context.waitTick();
+		check(context.computeOnClient(client -> OneConfigBridge.settings().orElseThrow().enabled()),
+				"in OneConfig mode the toggle key should turn on OneConfig's toggle");
+		check(context.computeOnClient(client -> AirPlaceClient.config().enabled()),
+				"the toggle key should leave the custom state alone in OneConfig mode");
+		use(context, modifierKey);
+		checkPlaced(context, server, target, true, "using a block in mid-air in OneConfig mode");
+
+		context.getInput().holdKey(modifierKey);
+		context.getInput().scroll(1);
+		context.waitTick();
+		context.getInput().releaseKey(modifierKey);
+		double oneConfigDistance = context.computeOnClient(
+				client -> OneConfigBridge.settings().orElseThrow().distances().distance());
+		GameTestSupport.LOGGER.info("In OneConfig mode, scrolling moved OneConfig's distance to {}", oneConfigDistance);
+		check(oneConfigDistance == 3.1, "in OneConfig mode the mouse wheel should change OneConfig's distance");
+		check(customDistance(context) == 3.0, "the mouse wheel should leave the custom distance alone in OneConfig mode");
+
+		context.runOnClient(client -> {
+			EditableSettings oneConfig = OneConfigBridge.settings().orElseThrow();
+			oneConfig.setEnabled(AirPlaceValues.ONECONFIG_DEFAULTS.enabled());
+			oneConfig.setDistances(AirPlaceValues.ONECONFIG_DEFAULTS.distances());
+		});
+		selectMode(context, ConfigMode.CUSTOM);
+	}
+
+	/** Checks that the "open settings" key binding opens the configuration screen. */
+	private static void checkOpenSettingsKey(final ClientGameTestContext context, final KeyMapping openSettingsKey) {
 		context.getInput().pressKey(openSettingsKey);
 		context.waitForScreen(AirPlaceConfigScreen.class);
 		context.setScreen(() -> null);
-
-		configure(context, config -> config.setMinDistance(5.0));
-		check(context.computeOnClient(client -> AirPlaceClient.config().maxDistance()) == 5.0,
-				"raising the minimum above the maximum should raise the maximum");
-		check(distance(context) == 5.0, "the distance should follow the minimum");
-		configure(context, config -> config.setMaxDistance(2.0));
-		check(context.computeOnClient(client -> AirPlaceClient.config().minDistance()) == 2.0,
-				"lowering the maximum below the minimum should lower the minimum");
-		check(distance(context) == 2.0, "the distance should follow the maximum");
-		configure(context, config -> {
-			config.setMinDistance(0.0);
-			config.setMaxDistance(4.5);
-			config.setDistance(3.0);
-		});
-
-		configure(context, config -> {
-			config.setMultiplayerMode(MultiplayerMode.WHITELIST);
-			config.setServers(List.of("mc.example.com", "192.168.1.5"));
-		});
-		takeSettingsScreenshots(context, "en_us");
-		switchLanguage(context, "zh_cn");
-		takeSettingsScreenshots(context, "zh_cn");
-		switchLanguage(context, "en_us");
-
-		configure(context, config -> {
-			config.setMultiplayerMode(MultiplayerMode.DISABLED);
-			config.setServers(List.of());
-		});
 	}
 
-	private static void takeSettingsScreenshots(final ClientGameTestContext context, final String language) {
-		context.setScreen(() -> new AirPlaceConfigScreen(null));
-		// Opening a screen centers the cursor. Move it to the list's empty left margin, where it still scrolls the
-		// list but no tooltip covers the widgets.
-		int height = context.computeOnClient(client -> client.getWindow().getScreenHeight());
-		context.getInput().setCursorPos(LIST_MARGIN_CURSOR_X, height / 2.0);
-		context.waitTick();
-		context.takeScreenshot("airplace-config-screen-" + language);
-		context.getInput().scroll(-5);
-		context.waitTicks(SCROLL_SETTLE_TICKS);
-		context.takeScreenshot("airplace-config-screen-middle-" + language);
-		context.getInput().scroll(-Integer.MAX_VALUE);
-		context.waitTicks(SCROLL_SETTLE_TICKS);
-		context.takeScreenshot("airplace-config-screen-bottom-" + language);
-
-		context.setScreen(() -> new ServerListScreen(new AirPlaceConfigScreen(null), AirPlaceClient.config()));
-		context.takeScreenshot("airplace-server-list-" + language);
-		context.setScreen(() -> null);
-	}
-
-	private static void switchLanguage(final ClientGameTestContext context, final String language) {
-		CompletableFuture<Void> reload = context.computeOnClient(client -> {
-			client.getLanguageManager().setSelected(language);
-			client.options.languageCode = language;
-			return client.reloadResourcePacks();
-		});
-		context.waitFor(client -> reload.isDone() && client.gui.overlay() == null);
+	private static double customDistance(final ClientGameTestContext context) {
+		return context.computeOnClient(client -> AirPlaceClient.config().distances().distance());
 	}
 
 	/** Shows the mod's key binding category, which vanilla lists last, so the screenshot shows its translations. */

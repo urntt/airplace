@@ -7,6 +7,7 @@
 	"entrypoints": {
 		"fabric-client-gametest": [
 			"com.urntt.airplace.gametest.AirPlaceLogicGameTest",
+			"com.urntt.airplace.gametest.AirPlaceConfigScreenGameTest",
 			"com.urntt.airplace.gametest.AirPlaceClientGameTest",
 			"com.urntt.airplace.gametest.AirPlaceMultiplayerGameTest"
 		]

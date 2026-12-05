@@ -4,26 +4,22 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
 import com.urntt.airplace.AirPlaceClient;
+import com.urntt.airplace.compat.OneConfigBridge;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import net.fabricmc.loader.api.FabricLoader;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The mod's settings, persisted as JSON. Every change is written to disk immediately.
+ * The mod's own settings and the configuration mode, persisted as JSON. Every change is written to disk immediately.
  */
-public final class AirPlaceConfig {
-	/** Largest value the minimum and maximum distance accept, in blocks. */
-	public static final double DISTANCE_LIMIT = 10.0;
-	/** Smallest scroll step: one hundredth of a block, the precision of every distance setting. */
-	public static final double MIN_SCROLL_STEP = fromHundredths(1);
-	/** Largest scroll step, in blocks. */
-	public static final double MAX_SCROLL_STEP = 1.0;
-
+public final class AirPlaceConfig implements EditableSettings {
 	private static final Logger LOGGER = LoggerFactory.getLogger(AirPlaceClient.MOD_ID);
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
@@ -33,18 +29,6 @@ public final class AirPlaceConfig {
 	private AirPlaceConfig(final Path path, final Settings settings) {
 		this.path = path;
 		this.settings = settings;
-	}
-
-	/**
-	 * Converts a distance in blocks to the nearest whole number of hundredths, the precision of every distance
-	 * setting.
-	 */
-	public static int toHundredths(final double blocks) {
-		return (int) Math.round(blocks * 100.0);
-	}
-
-	public static double fromHundredths(final int hundredths) {
-		return hundredths / 100.0;
 	}
 
 	/**
@@ -83,19 +67,81 @@ public final class AirPlaceConfig {
 		return config;
 	}
 
-	/** The current state of the feature, as toggled by the key binding. */
-	public boolean isEnabled() {
+	/**
+	 * The mode the player chose, which may name OneConfig even while OneConfig is not installed, or {@code null} until
+	 * the player chooses one.
+	 */
+	public @Nullable ConfigMode storedMode() {
+		return this.settings.mode;
+	}
+
+	/**
+	 * The mode that applies. Until the player chooses one, OneConfig manages the mod while it is available. OneConfig
+	 * mode falls back to the custom settings while OneConfig is not available.
+	 */
+	public ConfigMode effectiveMode() {
+		boolean oneConfig = OneConfigBridge.isAvailable();
+		ConfigMode mode = this.settings.mode;
+		if (mode == null) {
+			return oneConfig ? ConfigMode.ONECONFIG : ConfigMode.CUSTOM;
+		}
+		return mode == ConfigMode.ONECONFIG && !oneConfig ? ConfigMode.CUSTOM : mode;
+	}
+
+	public void setMode(final ConfigMode mode) {
+		this.settings.mode = mode;
+		this.save();
+	}
+
+	/** The settings that apply in the {@linkplain #effectiveMode() effective mode}. */
+	public AirPlaceSettings effective() {
+		return switch (this.effectiveMode()) {
+			case DISABLED -> AirPlaceValues.DISABLED;
+			case CUSTOM -> this;
+			case ONECONFIG -> OneConfigBridge.settings().orElse(this);
+		};
+	}
+
+	/**
+	 * The settings the toggle key, the mouse wheel, and the reset rules change in the effective mode: none in disabled
+	 * mode, OneConfig's in OneConfig mode, and the mod's own otherwise.
+	 */
+	public Optional<EditableSettings> editable() {
+		return switch (this.effectiveMode()) {
+			case DISABLED -> Optional.empty();
+			case CUSTOM -> Optional.of(this);
+			case ONECONFIG -> Optional.of(OneConfigBridge.settings().orElse(this));
+		};
+	}
+
+	@Override
+	public boolean enabled() {
 		return this.settings.enabled;
 	}
 
+	@Override
 	public void setEnabled(final boolean enabled) {
 		this.settings.enabled = enabled;
 		this.save();
 	}
 
-	/** The state a reset restores in singleplayer worlds. */
-	public boolean singleplayerDefault() {
-		return this.settings.singleplayerDefault;
+	@Override
+	public Distances distances() {
+		Settings s = this.settings;
+		return new Distances(s.distance, s.minDistance, s.maxDistance, s.scrollStep);
+	}
+
+	@Override
+	public void setDistances(final Distances distances) {
+		this.settings.setDistances(distances);
+		this.save();
+	}
+
+	@Override
+	public SceneRules sceneRules() {
+		Settings s = this.settings;
+		return new SceneRules(s.singleplayerDefault, s.multiplayerDefault, s.resetOnWorldExit, s.resetOnGameExit,
+				s.multiplayerMode, s.servers);
 	}
 
 	public void setSingleplayerDefault(final boolean singleplayerDefault) {
@@ -103,29 +149,14 @@ public final class AirPlaceConfig {
 		this.save();
 	}
 
-	/** The state a reset restores on multiplayer servers that the multiplayer mode allows. */
-	public boolean multiplayerDefault() {
-		return this.settings.multiplayerDefault;
-	}
-
 	public void setMultiplayerDefault(final boolean multiplayerDefault) {
 		this.settings.multiplayerDefault = multiplayerDefault;
 		this.save();
 	}
 
-	/** Whether every world starts from its default state. */
-	public boolean resetOnWorldExit() {
-		return this.settings.resetOnWorldExit;
-	}
-
 	public void setResetOnWorldExit(final boolean resetOnWorldExit) {
 		this.settings.resetOnWorldExit = resetOnWorldExit;
 		this.save();
-	}
-
-	/** Whether the first world after starting the game starts from its default state. */
-	public boolean resetOnGameExit() {
-		return this.settings.resetOnGameExit;
 	}
 
 	public void setResetOnGameExit(final boolean resetOnGameExit) {
@@ -153,64 +184,6 @@ public final class AirPlaceConfig {
 		this.save();
 	}
 
-	/** The placement distance in blocks, from the player's eyes along the view direction. */
-	public double distance() {
-		return this.settings.distance;
-	}
-
-	/**
-	 * Sets the placement distance, rounded to two decimals and kept within the minimum and maximum distance.
-	 *
-	 * @return the distance that was stored
-	 */
-	public double setDistance(final double distance) {
-		this.settings.distance = distance;
-		this.settings.normalize();
-		this.save();
-		return this.settings.distance;
-	}
-
-	/** The shortest placement distance the mouse wheel can select. */
-	public double minDistance() {
-		return this.settings.minDistance;
-	}
-
-	/**
-	 * Sets the minimum distance, raising the maximum distance if it would be smaller.
-	 */
-	public void setMinDistance(final double minDistance) {
-		this.settings.minDistance = minDistance;
-		this.settings.maxDistance = Math.max(this.settings.maxDistance, minDistance);
-		this.settings.normalize();
-		this.save();
-	}
-
-	/** The longest placement distance the mouse wheel can select. */
-	public double maxDistance() {
-		return this.settings.maxDistance;
-	}
-
-	/**
-	 * Sets the maximum distance, lowering the minimum distance if it would be larger.
-	 */
-	public void setMaxDistance(final double maxDistance) {
-		this.settings.maxDistance = maxDistance;
-		this.settings.minDistance = Math.min(this.settings.minDistance, maxDistance);
-		this.settings.normalize();
-		this.save();
-	}
-
-	/** How much one mouse wheel notch changes the placement distance, in blocks. */
-	public double scrollStep() {
-		return this.settings.scrollStep;
-	}
-
-	public void setScrollStep(final double scrollStep) {
-		this.settings.scrollStep = scrollStep;
-		this.settings.normalize();
-		this.save();
-	}
-
 	private void save() {
 		try {
 			Files.createDirectories(this.path.getParent());
@@ -221,29 +194,32 @@ public final class AirPlaceConfig {
 	}
 
 	/**
-	 * The serialized form. Field initializers are the defaults, which also apply to keys missing from the file.
+	 * The serialized form. Field initializers are the defaults, which also apply to keys missing from the file, so a
+	 * file from 1.0.0, which has no mode, keeps its settings.
 	 */
 	private static final class Settings {
-		private boolean enabled = true;
-		private boolean singleplayerDefault = true;
-		private boolean multiplayerDefault = true;
-		private boolean resetOnWorldExit = false;
-		private boolean resetOnGameExit = false;
-		private MultiplayerMode multiplayerMode = MultiplayerMode.DISABLED;
-		private List<String> servers = new ArrayList<>();
-		private double distance = 3.0;
-		private double minDistance = 0.0;
-		private double maxDistance = 4.5;
-		private double scrollStep = 0.1;
+		/** The mode the player chose, or {@code null} until then; Gson leaves it out of the file while it is. */
+		private @Nullable ConfigMode mode;
+		private boolean enabled = AirPlaceValues.DEFAULTS.enabled();
+		private boolean singleplayerDefault = SceneRules.DEFAULTS.singleplayerDefault();
+		private boolean multiplayerDefault = SceneRules.DEFAULTS.multiplayerDefault();
+		private boolean resetOnWorldExit = SceneRules.DEFAULTS.resetOnWorldExit();
+		private boolean resetOnGameExit = SceneRules.DEFAULTS.resetOnGameExit();
+		private MultiplayerMode multiplayerMode = SceneRules.DEFAULTS.multiplayerMode();
+		private List<String> servers = new ArrayList<>(SceneRules.DEFAULTS.servers());
+		private double distance = Distances.DEFAULTS.distance();
+		private double minDistance = Distances.DEFAULTS.minDistance();
+		private double maxDistance = Distances.DEFAULTS.maxDistance();
+		private double scrollStep = Distances.DEFAULTS.scrollStep();
 
 		/**
-		 * Replaces values Gson could not map (unknown mode names, a missing list, numbers that are not finite), tidies
-		 * the server list, and brings the distance settings into range with two decimals.
+		 * Replaces values Gson could not map (unknown multiplayer mode names, a missing list), tidies the server list,
+		 * and normalizes the distance settings. An unknown or missing configuration mode stays {@code null}, which
+		 * counts as no choice.
 		 */
 		private void normalize() {
-			Settings defaults = new Settings();
 			if (this.multiplayerMode == null) {
-				this.multiplayerMode = defaults.multiplayerMode;
+				this.multiplayerMode = SceneRules.DEFAULTS.multiplayerMode();
 			}
 			List<String> entries = new ArrayList<>();
 			if (this.servers != null) {
@@ -254,16 +230,14 @@ public final class AirPlaceConfig {
 				}
 			}
 			this.servers = entries;
-
-			this.maxDistance = normalizeNumber(this.maxDistance, defaults.maxDistance, 0.0, DISTANCE_LIMIT);
-			this.minDistance = normalizeNumber(this.minDistance, defaults.minDistance, 0.0, this.maxDistance);
-			this.distance = normalizeNumber(this.distance, defaults.distance, this.minDistance, this.maxDistance);
-			this.scrollStep = normalizeNumber(this.scrollStep, defaults.scrollStep, MIN_SCROLL_STEP, MAX_SCROLL_STEP);
+			this.setDistances(new Distances(this.distance, this.minDistance, this.maxDistance, this.scrollStep));
 		}
 
-		private static double normalizeNumber(final double value, final double fallback, final double min, final double max) {
-			double finite = Double.isFinite(value) ? value : fallback;
-			return fromHundredths(toHundredths(Math.clamp(finite, min, max)));
+		private void setDistances(final Distances distances) {
+			this.distance = distances.distance();
+			this.minDistance = distances.minDistance();
+			this.maxDistance = distances.maxDistance();
+			this.scrollStep = distances.scrollStep();
 		}
 	}
 }

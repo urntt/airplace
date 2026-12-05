@@ -14,6 +14,10 @@ import static com.urntt.airplace.gametest.GameTestSupport.use;
 
 import com.urntt.airplace.AirPlaceClient;
 import com.urntt.airplace.Scene;
+import com.urntt.airplace.compat.OneConfigBridge;
+import com.urntt.airplace.config.AirPlaceValues;
+import com.urntt.airplace.config.ConfigMode;
+import com.urntt.airplace.config.Distances;
 import com.urntt.airplace.config.MultiplayerMode;
 import java.util.List;
 import java.util.Properties;
@@ -33,12 +37,13 @@ public final class AirPlaceMultiplayerGameTest implements FabricClientGameTest {
 	@Override
 	public void runTest(final ClientGameTestContext context) {
 		configure(context, config -> {
+			config.setMode(ConfigMode.CUSTOM);
 			config.setEnabled(true);
 			config.setMultiplayerDefault(true);
 			config.setResetOnWorldExit(false);
 			config.setMultiplayerMode(MultiplayerMode.DISABLED);
 			config.setServers(List.of());
-			config.setDistance(3.0);
+			config.setDistances(Distances.DEFAULTS);
 		});
 		KeyMapping modifierKey = modifierKey();
 		KeyMapping toggleKey = bindKey(context, AirPlaceClient.TOGGLE_KEY_NAME, "key.keyboard.j");
@@ -77,6 +82,8 @@ public final class AirPlaceMultiplayerGameTest implements FabricClientGameTest {
 			BlockPos north = expectedTarget(context, 180.0F);
 			use(context, modifierKey);
 			checkPlaced(context, server, north, false, "using a block in mid-air on a blacklisted server");
+
+			checkOneConfigMode(context, server, modifierKey);
 		}
 
 		configure(context, config -> {
@@ -84,5 +91,29 @@ public final class AirPlaceMultiplayerGameTest implements FabricClientGameTest {
 			config.setServers(List.of());
 		});
 		unbindKey(context, toggleKey);
+	}
+
+	/**
+	 * When OneConfig is installed, checks that OneConfig mode, which has no multiplayer rules, places blocks in
+	 * mid-air on a server once OneConfig's toggle is on, even with the custom multiplayer mode ruling the server out.
+	 */
+	private static void checkOneConfigMode(final ClientGameTestContext context, final TestDedicatedServerContext server,
+			final KeyMapping modifierKey) {
+		if (!OneConfigBridge.isAvailable()) {
+			GameTestSupport.LOGGER.info("OneConfig is not installed, so OneConfig mode is not checked on the server");
+			return;
+		}
+		configure(context, config -> {
+			config.setMultiplayerMode(MultiplayerMode.DISABLED);
+			config.setMode(ConfigMode.ONECONFIG);
+		});
+		context.runOnClient(client -> OneConfigBridge.settings().orElseThrow().setEnabled(true));
+		BlockPos east = expectedTarget(context, -90.0F);
+		use(context, modifierKey);
+		checkPlaced(context, server, east, true, "using a block in mid-air on a server in OneConfig mode");
+
+		context.runOnClient(client -> OneConfigBridge.settings().orElseThrow()
+				.setEnabled(AirPlaceValues.ONECONFIG_DEFAULTS.enabled()));
+		configure(context, config -> config.setMode(ConfigMode.CUSTOM));
 	}
 }

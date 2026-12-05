@@ -4,6 +4,8 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.urntt.airplace.AirPlaceClient;
 import com.urntt.airplace.AirPlacement;
 import com.urntt.airplace.config.AirPlaceConfig;
+import com.urntt.airplace.config.AirPlaceValues;
+import com.urntt.airplace.config.ConfigMode;
 import java.util.Objects;
 import java.util.function.Consumer;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -64,7 +66,7 @@ final class GameTestSupport {
 		return context.computeOnClient(client -> {
 			Vec3 eyes = client.player.getEyePosition();
 			Vec3 view = client.player.getViewVector(1.0F);
-			return BlockPos.containing(eyes.add(view.scale(AirPlaceClient.config().distance())));
+			return BlockPos.containing(eyes.add(view.scale(AirPlaceClient.config().effective().distances().distance())));
 		});
 	}
 
@@ -151,12 +153,22 @@ final class GameTestSupport {
 		context.runOnClient(client -> change.accept(AirPlaceClient.config()));
 	}
 
+	/** Selects {@code mode} on the client thread. */
+	static void selectMode(final ClientGameTestContext context, final ConfigMode mode) {
+		configure(context, config -> config.setMode(mode));
+	}
+
+	/** Returns a copy of the settings that apply in the current configuration mode. */
+	static AirPlaceValues effective(final ClientGameTestContext context) {
+		return context.computeOnClient(client -> AirPlaceValues.copyOf(AirPlaceClient.config().effective()));
+	}
+
 	static boolean isEnabled(final ClientGameTestContext context) {
-		return context.computeOnClient(client -> AirPlaceClient.config().isEnabled());
+		return effective(context).enabled();
 	}
 
 	static double distance(final ClientGameTestContext context) {
-		return context.computeOnClient(client -> AirPlaceClient.config().distance());
+		return effective(context).distances().distance();
 	}
 
 	static AirPlaceConfig loadSavedConfig() {

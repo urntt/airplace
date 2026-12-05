@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Add a configuration mode as the first button of the configuration screen. **Disabled** turns air placement off and makes the toggle key change nothing, **Custom** uses the mod's own settings, and **OneConfig** uses the settings in OneConfig.
+- Add optional [OneConfig](https://modrinth.com/mod/oneconfig) support. OneConfig manages the mod's toggle on its card, which is off by default, and the placement distance, its limits, and the scroll step. It has no defaults, reset rules, or multiplayer settings: once air placement is turned on there, it applies in singleplayer and on every server, and OneConfig profiles take the place of server lists. In OneConfig mode, the toggle key and the mouse wheel change OneConfig's settings.
+
+### Changed
+
+- Until a configuration mode is chosen, OneConfig mode applies when OneConfig is installed, and custom mode otherwise. Settings from 1.0.0 are kept.
+- The configuration screen shows the settings two per row, now including the placement distance, and only lets you change them in custom mode. In the other modes it shows the values that apply.
+- The notes on the configuration screen moved into tooltips: the multiplayer warning is in the tooltips of the multiplayer mode and of the OneConfig mode, and the note that vanilla servers reject placements more than about 5 blocks away is in the tooltips of the placement distance and the maximum distance.
+
 ## [1.0.0+26.3] - 2026-10-02
 
 ### Added

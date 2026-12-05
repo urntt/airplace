@@ -6,20 +6,28 @@ import com.urntt.airplace.AirPlaceController;
 import com.urntt.airplace.AirPlacement;
 import com.urntt.airplace.Scene;
 import com.urntt.airplace.ServerAddresses;
+import com.urntt.airplace.compat.OneConfigBridge;
 import com.urntt.airplace.config.AirPlaceConfig;
+import com.urntt.airplace.config.AirPlaceValues;
+import com.urntt.airplace.config.ConfigMode;
+import com.urntt.airplace.config.Distances;
+import com.urntt.airplace.config.EditableSettings;
 import com.urntt.airplace.config.MultiplayerMode;
+import com.urntt.airplace.config.SceneRules;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import org.jspecify.annotations.Nullable;
 
 /**
- * Checks the address matching, the configuration defaults, the distance rules, and the controller's rules without a
- * world. Each check uses its own configuration file, so the game's configuration is left alone. Restarting the game
- * is not possible in a game test, so this is also where "reset on game exit" is covered.
+ * Checks the address matching, the distance rules, the configuration defaults, modes and upgrades, and the
+ * controller's rules without a world. Each check uses its own configuration file, so the game's configuration is left
+ * alone. Restarting the game is not possible in a game test, so this is also where "reset on game exit" is covered.
  */
 @SuppressWarnings("UnstableApiUsage")
 public final class AirPlaceLogicGameTest implements FabricClientGameTest {
@@ -31,12 +39,15 @@ public final class AirPlaceLogicGameTest implements FabricClientGameTest {
 	public void runTest(final ClientGameTestContext context) {
 		Path directory = createTempDirectory();
 		checkAddressMatching();
+		checkDistanceRules();
 		checkDefaults(directory);
 		checkUpgradeFromOlderConfig(directory);
-		checkDistanceRules(directory);
+		checkModes(directory);
 		checkMultiplayerRules(directory);
+		checkDisabledMode(directory);
+		checkSettingsWithoutSceneRules();
 		checkResetRules(directory);
-		GameTestSupport.LOGGER.info("Logic checks passed");
+		GameTestSupport.LOGGER.info("Logic checks passed (OneConfig available: {})", OneConfigBridge.isAvailable());
 	}
 
 	private static void checkAddressMatching() {
@@ -67,89 +78,111 @@ public final class AirPlaceLogicGameTest implements FabricClientGameTest {
 				"'" + entry + "' should " + (expected ? "" : "not ") + "match '" + address + "'");
 	}
 
+	/**
+	 * Checks the rules every holder of the distance settings shares: the mod's own configuration and OneConfig's.
+	 */
+	private static void checkDistanceRules() {
+		Distances defaults = Distances.DEFAULTS;
+		check(defaults.equals(new Distances(3.0, 0.0, 4.5, 0.1)), "the distance defaults should be 3.00, 0.00, 4.50 and 0.10");
+
+		Distances distances = defaults;
+		for (int notch = 0; notch < 7; notch++) {
+			distances = distances.scrolled(1);
+		}
+		check(distances.distance() == 3.7, "seven 0.10 steps from 3.00 should reach exactly 3.70, got " + distances.distance());
+		check(AirPlacement.format(distances.distance()).equals("3.70"), "the distance should be shown with two decimals");
+		check(defaults.withDistance(4.51).distance() == 4.5, "the distance should stop at the maximum");
+		check(defaults.withDistance(-1.0).distance() == 0.0, "the distance should stop at the minimum");
+		check(defaults.withDistance(Double.NaN).distance() == 3.0, "a distance that is not a number should fall back to the default");
+		check(defaults.withDistance(9.876).withMaxDistance(12).maxDistance() == Distances.DISTANCE_LIMIT,
+				"the maximum distance should be capped at the limit");
+
+		Distances lowered = defaults.withDistance(4.0).withMaxDistance(3.5);
+		check(lowered.distance() == 3.5, "lowering the maximum should pull the distance down");
+		Distances raised = lowered.withMinDistance(3.75);
+		check(raised.maxDistance() == 3.75 && raised.distance() == 3.75, "raising the minimum should push the maximum and the distance up");
+		check(defaults.withMaxDistance(2.0).withMinDistance(1.0).withMaxDistance(0.5).minDistance() == 0.5,
+				"lowering the maximum below the minimum should lower the minimum");
+		check(defaults.withMinDistance(Distances.DISTANCE_LIMIT + 1.0).minDistance() == Distances.DISTANCE_LIMIT,
+				"the minimum distance should be capped at the limit");
+
+		check(defaults.withScrollStep(2.0).scrollStep() == Distances.MAX_SCROLL_STEP, "the scroll step should be capped");
+		check(defaults.withScrollStep(0).scrollStep() == Distances.MIN_SCROLL_STEP, "a scroll step of zero should be raised to the smallest step");
+		check(defaults.withScrollStep(0.254).scrollStep() == 0.25, "the scroll step should be rounded to two decimals");
+		check(new Distances(3.1F, 0.0F, 4.5F, 0.1F).equals(new Distances(3.1, 0.0, 4.5, 0.1)),
+				"float values, as OneConfig stores them, should round to the same distances");
+	}
+
 	private static void checkDefaults(final Path directory) {
 		AirPlaceConfig config = AirPlaceConfig.load(directory.resolve("defaults.json"));
-		check(config.isEnabled(), "the feature should be enabled by default");
-		check(config.singleplayerDefault(), "the singleplayer default should be on");
-		check(config.multiplayerDefault(), "the server default should be on");
-		check(!config.resetOnWorldExit(), "reset on world exit should be off by default");
-		check(!config.resetOnGameExit(), "reset on game exit should be off by default");
-		check(config.multiplayerMode() == MultiplayerMode.DISABLED, "multiplayer should be disabled by default");
-		check(config.servers().isEmpty(), "the server list should be empty by default");
-		check(config.distance() == 3.0, "the placement distance should default to 3.00");
-		check(config.minDistance() == 0.0, "the minimum distance should default to 0.00");
-		check(config.maxDistance() == 4.5, "the maximum distance should default to 4.50");
-		check(config.scrollStep() == 0.1, "the scroll step should default to 0.10");
+		check(AirPlaceValues.copyOf(config).equals(AirPlaceValues.DEFAULTS), "the defaults should be "
+				+ AirPlaceValues.DEFAULTS + ", got " + AirPlaceValues.copyOf(config));
+		check(config.enabled(), "air placement should be enabled by default");
+		check(config.sceneRules().equals(new SceneRules(true, true, false, false, MultiplayerMode.DISABLED, List.of())),
+				"both scene defaults should be on, nothing reset, and every server ruled out by default");
+		check(config.storedMode() == null, "no mode should be chosen by default");
+		check(!AirPlaceValues.ONECONFIG_DEFAULTS.enabled() && AirPlaceValues.ONECONFIG_DEFAULTS.sceneRules() == null,
+				"OneConfig's settings should start off and without scene rules");
+		check(AirPlaceValues.ONECONFIG_DEFAULTS.distances().equals(Distances.DEFAULTS),
+				"OneConfig's distances should have the same defaults");
 		check(Files.exists(directory.resolve("defaults.json")), "a missing config file should be created");
 	}
 
+	/**
+	 * A file written by 1.0.0, which had no configuration mode, keeps its settings and counts as no choice. Values Gson
+	 * cannot map or that are out of range are repaired.
+	 */
 	private static void checkUpgradeFromOlderConfig(final Path directory) {
-		Path path = directory.resolve("upgrade.json");
-		write(path, "{\"enabled\": false, \"multiplayerMode\": \"bogus\", \"servers\": [\" a.example.com \", \"\"]}");
+		Path path = directory.resolve("upgrade-1.0.0.json");
+		write(path, "{\"enabled\": false, \"resetOnWorldExit\": true, \"multiplayerMode\": \"bogus\","
+				+ " \"servers\": [\" a.example.com \", \"\"], \"distance\": 9.876, \"minDistance\": 6, \"maxDistance\": 12,"
+				+ " \"scrollStep\": 0}");
 
 		AirPlaceConfig config = AirPlaceConfig.load(path);
-		check(!config.isEnabled(), "existing settings should be kept");
-		check(config.multiplayerMode() == MultiplayerMode.DISABLED, "an unknown mode should fall back to disabled");
+		check(config.storedMode() == null, "a file without a mode should count as no choice");
+		check(!config.enabled() && config.sceneRules().resetOnWorldExit(), "existing settings should be kept");
+		check(config.multiplayerMode() == MultiplayerMode.DISABLED, "an unknown multiplayer mode should fall back to disabled");
 		check(config.servers().equals(List.of("a.example.com")), "entries should be trimmed and blanks dropped");
-		check(read(path).contains("\"resetOnWorldExit\""), "missing settings should be written to the file");
-		check(read(path).contains("\"scrollStep\""), "missing distance settings should be written to the file");
-
-		Path distances = directory.resolve("distances.json");
-		write(distances, "{\"distance\": 9.876, \"minDistance\": 6, \"maxDistance\": 12, \"scrollStep\": 0}");
-		config = AirPlaceConfig.load(distances);
-		check(config.maxDistance() == AirPlaceConfig.DISTANCE_LIMIT, "the maximum distance should be capped at the limit");
-		check(config.minDistance() == 6.0, "a minimum within the maximum should be kept");
-		check(config.distance() == 9.88, "the distance should be rounded to two decimals, got " + config.distance());
-		check(config.scrollStep() == AirPlaceConfig.MIN_SCROLL_STEP, "a scroll step of zero should be raised to the smallest step");
-
-		write(distances, "{\"distance\": 1, \"minDistance\": 4, \"maxDistance\": 2}");
-		config = AirPlaceConfig.load(distances);
-		check(config.minDistance() == 2.0 && config.maxDistance() == 2.0, "a minimum above the maximum should be lowered to it");
-		check(config.distance() == 2.0, "the distance should be moved into the range");
+		check(config.distances().equals(new Distances(9.88, 6, Distances.DISTANCE_LIMIT, Distances.MIN_SCROLL_STEP)),
+				"distance settings should be repaired, got " + config.distances());
+		check(read(path).contains("\"singleplayerDefault\""), "missing settings should be written to the file");
+		check(!read(path).contains("\"mode\""), "no mode should be written until one is chosen");
 	}
 
-	private static void checkDistanceRules(final Path directory) {
-		AirPlaceConfig config = AirPlaceConfig.load(directory.resolve("distance.json"));
-		double distance = config.distance();
-		for (int notch = 0; notch < 7; notch++) {
-			distance = config.setDistance(distance + config.scrollStep());
+	private static void checkModes(final Path directory) {
+		Path path = directory.resolve("modes.json");
+		AirPlaceConfig config = AirPlaceConfig.load(path);
+		ConfigMode unchosen = OneConfigBridge.isAvailable() ? ConfigMode.ONECONFIG : ConfigMode.CUSTOM;
+		check(config.effectiveMode() == unchosen, "without a choice, " + unchosen + " mode should apply");
+
+		config.setMode(ConfigMode.ONECONFIG);
+		AirPlaceConfig reloaded = AirPlaceConfig.load(path);
+		check(reloaded.storedMode() == ConfigMode.ONECONFIG, "OneConfig mode should be saved");
+		ConfigMode expected = OneConfigBridge.isAvailable() ? ConfigMode.ONECONFIG : ConfigMode.CUSTOM;
+		check(reloaded.effectiveMode() == expected, "a stored OneConfig mode should apply as " + expected);
+		if (!OneConfigBridge.isAvailable()) {
+			check(reloaded.effective() == reloaded && reloaded.editable().orElseThrow() == reloaded,
+					"without OneConfig, OneConfig mode should use the custom settings");
 		}
-		check(distance == 3.7, "seven 0.10 steps from 3.00 should reach exactly 3.70, got " + distance);
-		check(AirPlacement.format(distance).equals("3.70"), "the distance should be shown with two decimals");
-		check(config.setDistance(4.51) == 4.5, "the distance should stop at the maximum");
-		check(config.setDistance(-1.0) == 0.0, "the distance should stop at the minimum");
-		check(config.setDistance(Double.NaN) == 3.0, "a distance that is not a number should fall back to the default");
 
-		config.setDistance(4.0);
-		config.setMaxDistance(3.5);
-		check(config.distance() == 3.5, "lowering the maximum should pull the distance down");
-		config.setMinDistance(3.75);
-		check(config.maxDistance() == 3.75 && config.distance() == 3.75, "raising the minimum should push the maximum and the distance up");
-		config.setMinDistance(AirPlaceConfig.DISTANCE_LIMIT + 1.0);
-		check(config.minDistance() == AirPlaceConfig.DISTANCE_LIMIT, "the minimum distance should be capped at the limit");
-
-		config.setScrollStep(2.0);
-		check(config.scrollStep() == AirPlaceConfig.MAX_SCROLL_STEP, "the scroll step should be capped");
-		config.setScrollStep(0.254);
-		check(config.scrollStep() == 0.25, "the scroll step should be rounded to two decimals, got " + config.scrollStep());
-
-		AirPlaceConfig reloaded = AirPlaceConfig.load(directory.resolve("distance.json"));
-		check(reloaded.scrollStep() == 0.25 && reloaded.minDistance() == AirPlaceConfig.DISTANCE_LIMIT,
-				"distance settings should be saved immediately");
+		config.setMode(ConfigMode.CUSTOM);
+		check(config.effective() == config && config.editable().orElseThrow() == config,
+				"custom mode should use and change the mod's own settings");
 	}
 
 	private static void checkMultiplayerRules(final Path directory) {
 		AirPlaceConfig config = AirPlaceConfig.load(directory.resolve("rules.json"));
-		AirPlaceController controller = new AirPlaceController(config);
+		config.setMode(ConfigMode.CUSTOM);
+		AirPlaceController controller = new AirPlaceController(config::effective, config::editable);
 
 		check(!controller.isActive(), "nothing should be active outside a world");
 		controller.onJoin(Scene.SINGLEPLAYER);
 		check(controller.isActive(), "singleplayer should always be allowed");
 
 		controller.onJoin(SERVER_A);
-		check(!controller.isAllowed(), "the disabled mode should rule out every server");
+		check(!controller.isAllowed(), "the disabled multiplayer mode should rule out every server");
 		check(controller.toggle() == AirPlaceController.ToggleResult.BLOCKED, "toggling should be blocked");
-		check(config.isEnabled(), "a blocked toggle should leave the state unchanged");
+		check(config.enabled(), "a blocked toggle should leave the state unchanged");
 
 		config.setServers(List.of("a.example.com"));
 		config.setMultiplayerMode(MultiplayerMode.WHITELIST);
@@ -170,34 +203,67 @@ public final class AirPlaceLogicGameTest implements FabricClientGameTest {
 		check(!controller.isActive(), "nothing should be active after disconnecting");
 	}
 
+	private static void checkDisabledMode(final Path directory) {
+		AirPlaceConfig config = AirPlaceConfig.load(directory.resolve("disabled.json"));
+		config.setMode(ConfigMode.DISABLED);
+		AirPlaceController controller = new AirPlaceController(config::effective, config::editable);
+		controller.onJoin(Scene.SINGLEPLAYER);
+
+		check(config.effective().equals(AirPlaceValues.DISABLED), "disabled mode should apply the disabled values");
+		check(config.editable().isEmpty(), "nothing should be editable in disabled mode");
+		check(!controller.isActive(), "air placement should be off in disabled mode");
+		check(controller.toggle() == AirPlaceController.ToggleResult.UNAVAILABLE, "toggling should be unavailable");
+		check(config.enabled(), "the custom state should be left alone in disabled mode");
+	}
+
+	/**
+	 * Settings without scene rules, which OneConfig's are, allow every server and are never reset.
+	 */
+	private static void checkSettingsWithoutSceneRules() {
+		MemorySettings settings = new MemorySettings();
+		AirPlaceController controller = new AirPlaceController(() -> settings, () -> Optional.of(settings));
+
+		controller.onJoin(SERVER_A);
+		check(!controller.isActive(), "air placement should start off");
+		check(controller.toggle() == AirPlaceController.ToggleResult.ON, "the toggle should work on any server");
+		check(controller.isActive(), "air placement should be active on any server once on");
+		controller.onDisconnect();
+		controller.onJoin(UNKNOWN_SERVER);
+		check(controller.isActive(), "even an unknown server should be allowed");
+		controller.onDisconnect();
+		controller.onJoin(Scene.SINGLEPLAYER);
+		check(settings.enabled(), "nothing should be reset without scene rules");
+	}
+
 	private static void checkResetRules(final Path directory) {
 		AirPlaceConfig config = AirPlaceConfig.load(directory.resolve("reset.json"));
+		config.setMode(ConfigMode.CUSTOM);
 		config.setResetOnGameExit(true);
 		config.setEnabled(false);
 
 		// A fresh controller stands for a game that has just started.
-		AirPlaceController controller = new AirPlaceController(config);
+		AirPlaceController controller = new AirPlaceController(config::effective, config::editable);
 		controller.onJoin(SERVER_A);
-		check(!config.isEnabled(), "a ruled-out server should not apply the game exit reset");
+		check(!config.enabled(), "a ruled-out server should not apply the game exit reset");
 		controller.onDisconnect();
 		controller.onJoin(Scene.SINGLEPLAYER);
-		check(config.isEnabled(), "the first allowed world after starting should restore the default");
+		check(config.enabled(), "the first allowed world after starting should restore the default");
 		controller.onDisconnect();
 		config.setEnabled(false);
 		controller.onJoin(Scene.SINGLEPLAYER);
-		check(!config.isEnabled(), "later worlds should keep the state without reset on world exit");
+		check(!config.enabled(), "later worlds should keep the state without reset on world exit");
 		controller.onDisconnect();
 
 		config.setResetOnWorldExit(true);
 		controller.onJoin(Scene.SINGLEPLAYER);
-		check(config.isEnabled(), "reset on world exit should restore the singleplayer default");
+		check(config.enabled(), "reset on world exit should restore the singleplayer default");
 		controller.onDisconnect();
 
 		config.setMultiplayerMode(MultiplayerMode.WHITELIST);
 		config.setServers(List.of("a.example.com"));
 		config.setMultiplayerDefault(false);
 		controller.onJoin(SERVER_A);
-		check(!config.isEnabled(), "an allowed server should restore the server default");
+		check(!config.enabled(), "an allowed server should restore the server default");
 		controller.onDisconnect();
 	}
 
@@ -222,6 +288,37 @@ public final class AirPlaceLogicGameTest implements FabricClientGameTest {
 			return Files.readString(path);
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
+		}
+	}
+
+	/** Editable settings without scene rules, held in memory, as OneConfig's are. */
+	private static final class MemorySettings implements EditableSettings {
+		private boolean enabled = AirPlaceValues.ONECONFIG_DEFAULTS.enabled();
+		private Distances distances = AirPlaceValues.ONECONFIG_DEFAULTS.distances();
+
+		@Override
+		public boolean enabled() {
+			return this.enabled;
+		}
+
+		@Override
+		public void setEnabled(final boolean enabled) {
+			this.enabled = enabled;
+		}
+
+		@Override
+		public Distances distances() {
+			return this.distances;
+		}
+
+		@Override
+		public void setDistances(final Distances distances) {
+			this.distances = distances;
+		}
+
+		@Override
+		public @Nullable SceneRules sceneRules() {
+			return null;
 		}
 	}
 }

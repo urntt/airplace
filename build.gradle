@@ -50,6 +50,13 @@ fabricApi {
 	}
 }
 
+// On headless machines such as CI, the client game tests render with Mesa's lavapipe, a Vulkan driver that runs on
+// the CPU. Minecraft's Vulkan backend skips CPU devices unless this system property is set, and without a GPU it then
+// finds no graphics backend at all.
+loom.runs.matching { it.name == "clientGameTest" }.configureEach {
+	vmArg "-Drenderpearl.vulkan.allowcpudevice=true"
+}
+
 dependencies {
 	// To change the versions see the gradle.properties file
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"

@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Update to Minecraft 26.4.
 - Until a configuration mode is chosen, OneConfig mode applies when OneConfig is installed, and custom mode otherwise. Settings from 1.0.0 are kept.
 - The configuration screen shows the settings two per row, now including the placement distance, and only lets you change them in custom mode. In the other modes it shows the values that apply.
 - New mod icon: a figure placing a block in mid-air, in the style of the author's other mods.

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Placing a block in mid-air no longer places a second block against it right away. This happened on a single click with [Accurate Block Placement](https://modrinth.com/mod/accurate-block-placement-reborn) installed, and without it when the use key was held for longer than a moment or the mouse button bounced. A press of the use key that has placed a block in mid-air now only goes on placing in mid-air; press the key again to place against a block.
+
 ## [1.1.1+26.4] - 2026-12-12
 
 ### Changed

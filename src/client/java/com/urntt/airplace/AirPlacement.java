@@ -25,10 +25,21 @@ import org.jspecify.annotations.Nullable;
  * the end point in the air, the face pointing back toward the player, and the block containing the end point. That
  * block is the air target: it is outlined like a block under the crosshair, and a regular (non-miss) copy of the
  * result is handed to vanilla's item use, which then places the block as if the player had clicked that face.
+ *
+ * <p>From then on, the placed block is under the crosshair, so using the item again would place a second block against
+ * it. Vanilla does that a few ticks later while the use key is still held, and a mod that repeats uses faster, such as
+ * Accurate Block Placement, in the very next frame. {@link #allowsUse} keeps one press from placing that second block.
  */
 public final class AirPlacement {
 	/** Name of the placement distance in the action bar message, shared with the settings. */
 	public static final Component DISTANCE_NAME = Component.translatable(SettingKeys.DISTANCE);
+
+	/**
+	 * The block the current press of the use key last placed in mid-air, or {@code null} if it placed none there.
+	 */
+	private static @Nullable BlockPos placedInMidAir;
+	/** Whether the use key has been pressed since the last item use. */
+	private static boolean usePressed;
 
 	private AirPlacement() {
 	}
@@ -66,6 +77,63 @@ public final class AirPlacement {
 			return null;
 		}
 		return new BlockHitResult(miss.getLocation(), miss.getDirection(), pos, false);
+	}
+
+	/**
+	 * Notes that the game has taken a press of the use key, which may start another item use.
+	 */
+	public static void onUsePressed() {
+		usePressed = true;
+	}
+
+	/**
+	 * Returns whether an item use may go on, whoever started it: vanilla for a press of the use key, vanilla repeating
+	 * it while the key is held, or another mod. Only the rest of a press that has placed a block in mid-air is
+	 * restricted: until the key is released, it goes on only in mid-air and at vanilla's pace, never against a block. A
+	 * new press is always allowed, except on the block just placed while vanilla's delay between two uses still runs,
+	 * because a mouse button that bounces sends such a press.
+	 *
+	 * @param airTarget the air target of this use, or {@code null} if it has none
+	 * @param useDelay the ticks left before vanilla repeats a held use key
+	 */
+	public static boolean allowsUse(final Minecraft minecraft, final @Nullable BlockHitResult airTarget, final int useDelay) {
+		boolean newPress = usePressed;
+		usePressed = false;
+		if (placedInMidAir == null) {
+			return true;
+		}
+
+		boolean samePress = newPress
+				? airTarget == null && useDelay > 0 && placedInMidAir.equals(blockInReach(minecraft))
+				: minecraft.options.keyUse.isDown();
+		if (!samePress) {
+			placedInMidAir = null;
+			return true;
+		}
+		return airTarget != null && useDelay == 0;
+	}
+
+	/**
+	 * Remembers the block if an item use has placed one at its air target.
+	 */
+	public static void afterUse(final Minecraft minecraft, final BlockHitResult airTarget) {
+		BlockPos pos = airTarget.getBlockPos();
+		if (minecraft.level != null && !minecraft.level.getBlockState(pos).canBeReplaced()) {
+			placedInMidAir = pos;
+		}
+	}
+
+	/**
+	 * Returns the block under the crosshair within the player's reach. Unlike {@link Minecraft#hitResult}, it already
+	 * sees a block placed since vanilla last updated the crosshair target.
+	 */
+	private static @Nullable BlockPos blockInReach(final Minecraft minecraft) {
+		Entity cameraEntity = minecraft.getCameraEntity();
+		if (cameraEntity == null || minecraft.player == null) {
+			return null;
+		}
+		HitResult hitResult = cameraEntity.pick(minecraft.player.blockInteractionRange(), 1.0F, false);
+		return hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK ? hit.getBlockPos() : null;
 	}
 
 	/**

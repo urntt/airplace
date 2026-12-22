@@ -3,6 +3,7 @@
 	"package": "com.urntt.airplace.mixin",
 	"compatibilityLevel": "JAVA_${java_version}",
 	"client": [
+		"KeyMappingMixin",
 		"MinecraftMixin",
 		"MouseHandlerMixin"
 	],

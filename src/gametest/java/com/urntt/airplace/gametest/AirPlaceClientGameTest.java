@@ -1,5 +1,6 @@
 package com.urntt.airplace.gametest;
 
+import static com.urntt.airplace.gametest.GameTestSupport.SERVER_ANSWER_TICKS;
 import static com.urntt.airplace.gametest.GameTestSupport.airTarget;
 import static com.urntt.airplace.gametest.GameTestSupport.bindKey;
 import static com.urntt.airplace.gametest.GameTestSupport.check;
@@ -12,6 +13,7 @@ import static com.urntt.airplace.gametest.GameTestSupport.isEnabled;
 import static com.urntt.airplace.gametest.GameTestSupport.loadSavedConfig;
 import static com.urntt.airplace.gametest.GameTestSupport.modifierKey;
 import static com.urntt.airplace.gametest.GameTestSupport.outlinePos;
+import static com.urntt.airplace.gametest.GameTestSupport.placedBlocks;
 import static com.urntt.airplace.gametest.GameTestSupport.prepareWorld;
 import static com.urntt.airplace.gametest.GameTestSupport.selectMode;
 import static com.urntt.airplace.gametest.GameTestSupport.unbindKey;
@@ -26,6 +28,7 @@ import com.urntt.airplace.config.AirPlaceConfigScreen;
 import com.urntt.airplace.config.AirPlaceValues;
 import com.urntt.airplace.config.ConfigMode;
 import com.urntt.airplace.config.Distances;
+import com.urntt.airplace.gametest.mixin.MinecraftInvoker;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.Reader;
@@ -34,6 +37,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Predicate;
 import javax.imageio.ImageIO;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -63,11 +67,15 @@ public final class AirPlaceClientGameTest implements FabricClientGameTest {
 	private static final float SOUTH_WEST = 45.0F;
 	private static final float SOUTH_EAST = -45.0F;
 	private static final float NORTH_WEST = 135.0F;
+	private static final float NORTH_EAST = -135.0F;
 	/** A placement distance vanilla servers reject: the target block is more than 5.5 blocks from the eyes. */
 	private static final double OUT_OF_RANGE_DISTANCE = 7.0;
 	/** Placement distance in the obstruction check, and the distance from the eyes' block to the wall in front of it. */
 	private static final double OBSTRUCTED_DISTANCE = 4.0;
 	private static final int WALL_DISTANCE = 3;
+
+	/** Ticks vanilla waits between two item uses while the use key is held. */
+	private static final int USE_DELAY = 4;
 
 	/** Ticks OneConfig's mod list gets to finish its opening animation before the screenshot. */
 	private static final int ONECONFIG_OPEN_TICKS = 20;
@@ -106,6 +114,7 @@ public final class AirPlaceClientGameTest implements FabricClientGameTest {
 			prepareWorld(context, server);
 
 			checkAirPlacement(context, server, modifierKey);
+			checkOneBlockPerPress(context, server, modifierKey);
 			checkDistanceAdjustment(context, server, modifierKey);
 			checkOutOfVanillaRange(context, server, modifierKey);
 			checkObstructedRay(context, server, modifierKey);
@@ -169,6 +178,78 @@ public final class AirPlaceClientGameTest implements FabricClientGameTest {
 		context.getInput().holdKey(modifierKey);
 		check(airTarget(context) == null, "the ray should hit the placed block, which leaves no air target");
 		context.getInput().releaseKey(modifierKey);
+	}
+
+	/**
+	 * Checks that a press that has placed a block in mid-air does not place a second one against it: not while the use
+	 * key is held, not when another mod uses the item again right away, and not when the mouse button bounces. The same
+	 * press may still go on in mid-air, and the next press may use the placed block as usual.
+	 */
+	private static void checkOneBlockPerPress(final ClientGameTestContext context, final TestServerContext server,
+			final KeyMapping modifierKey) {
+		checkPress(context, server, modifierKey, 1, "holding the use key", () -> {
+			context.getInput().holdKey(options -> options.keyUse);
+			context.waitTicks(3 * USE_DELAY);
+			context.getInput().releaseKey(options -> options.keyUse);
+		});
+		checkPress(context, server, modifierKey, 1, "another mod using the item again while the use key is held", () -> {
+			context.getInput().holdKey(options -> options.keyUse);
+			for (int tick = 0; tick < 2 * USE_DELAY; tick++) {
+				context.waitTick();
+				context.runOnClient(client -> ((MinecraftInvoker) client).airplace$startUseItem());
+			}
+			context.getInput().releaseKey(options -> options.keyUse);
+		});
+		for (int gap = 1; gap < USE_DELAY; gap++) {
+			int ticks = gap;
+			checkPress(context, server, modifierKey, 1, "a second click " + ticks + " ticks later", () -> {
+				click(context);
+				context.waitTicks(ticks - 1);
+				click(context);
+			});
+		}
+
+		checkPress(context, server, modifierKey, 2, "a second click after vanilla's delay", () -> {
+			click(context);
+			context.waitTicks(2 * USE_DELAY);
+			click(context);
+		});
+		checkPress(context, server, modifierKey, 2, "turning to another air target with the use key held", () -> {
+			context.getInput().holdKey(options -> options.keyUse);
+			context.waitTick();
+			context.getInput().lookAt(NORTH, 0.0F);
+			context.waitTicks(3 * USE_DELAY);
+			context.getInput().releaseKey(options -> options.keyUse);
+		});
+	}
+
+	/**
+	 * Runs {@code press} with the modifier key held while looking at an air target, checks how many blocks it placed,
+	 * and removes them.
+	 */
+	private static void checkPress(final ClientGameTestContext context, final TestServerContext server,
+			final KeyMapping modifierKey, final int expected, final String situation, final Runnable press) {
+		BlockPos target = expectedTarget(context, NORTH_EAST);
+		Set<BlockPos> before = placedBlocks(context, server);
+		context.getInput().holdKey(modifierKey);
+		press.run();
+		context.getInput().releaseKey(modifierKey);
+		context.waitTicks(SERVER_ANSWER_TICKS);
+
+		checkPlaced(context, server, target, true, situation);
+		Set<BlockPos> placed = placedBlocks(context, server);
+		placed.removeAll(before);
+		GameTestSupport.LOGGER.info("{}: placed {}", situation, placed);
+		check(placed.size() == expected, situation + " should place " + expected + " block(s), but it placed " + placed);
+
+		for (BlockPos pos : placed) {
+			server.runCommand("setblock %d %d %d minecraft:air".formatted(pos.getX(), pos.getY(), pos.getZ()));
+		}
+		context.waitFor(client -> placed.stream().allMatch(pos -> client.level.getBlockState(pos).isAir()));
+	}
+
+	private static void click(final ClientGameTestContext context) {
+		context.getInput().pressKey(options -> options.keyUse);
 	}
 
 	/**

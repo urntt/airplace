@@ -6,7 +6,9 @@ import com.urntt.airplace.AirPlacement;
 import com.urntt.airplace.config.AirPlaceConfig;
 import com.urntt.airplace.config.AirPlaceValues;
 import com.urntt.airplace.config.ConfigMode;
+import java.util.HashSet;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
@@ -35,7 +37,9 @@ final class GameTestSupport {
 	/** The block the player holds and places. */
 	static final Block PLACED_BLOCK = Blocks.STONE;
 	/** Ticks to wait for the server's answer to a placement, generous even for a dedicated server. */
-	private static final int SERVER_ANSWER_TICKS = 20;
+	static final int SERVER_ANSWER_TICKS = 20;
+	/** Distance from the player, in blocks, within which a test looks for placed blocks: more than the player's reach. */
+	private static final int SEARCH_RADIUS = 7;
 
 	private GameTestSupport() {
 	}
@@ -118,6 +122,21 @@ final class GameTestSupport {
 		check(clientState.is(PLACED_BLOCK) == expected && serverState.is(PLACED_BLOCK) == expected,
 				situation + ": expected " + (expected ? "" : "no ") + PLACED_BLOCK + " at " + pos.toShortString()
 						+ ", but the client has " + clientState + " and the server has " + serverState);
+	}
+
+	/** Returns the positions around the player that hold {@link #PLACED_BLOCK} on the server. */
+	static Set<BlockPos> placedBlocks(final ClientGameTestContext context, final TestServerContext server) {
+		BlockPos center = context.computeOnClient(client -> client.player.blockPosition());
+		return server.computeOnServer(s -> {
+			Set<BlockPos> positions = new HashSet<>();
+			for (BlockPos pos : BlockPos.betweenClosed(center.offset(-SEARCH_RADIUS, -SEARCH_RADIUS, -SEARCH_RADIUS),
+					center.offset(SEARCH_RADIUS, SEARCH_RADIUS, SEARCH_RADIUS))) {
+				if (s.overworld().getBlockState(pos).is(PLACED_BLOCK)) {
+					positions.add(pos.immutable());
+				}
+			}
+			return positions;
+		});
 	}
 
 	/**

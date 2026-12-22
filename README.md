@@ -30,6 +30,7 @@ In custom mode, air placement is enabled by default in singleplayer and disabled
 
 - Hold **Air Place Modifier** (`R` by default). If nothing is in the way, the block at the placement distance in front of your eyes is outlined like a block under the crosshair. Press the use key (right mouse button by default) to place the block you are holding there.
 - The mod does not place blocks itself. It hands the outlined spot to vanilla as if you had clicked one of its faces, the one facing you, so vanilla decides what the held item does, which hand is used, and how the block is oriented.
+- One press of the use key does not place a second block against the one it has just placed in mid-air, also with mods that place blocks faster while the key is held, such as Accurate Block Placement. If you keep holding the key and look at another free spot, it goes on placing in mid-air. To place against a block, press the key again.
 - If a block is in the way, or the spot at the placement distance holds something a placement would not replace (anything but air, water, lava, or a plant such as short grass), there is no outline in mid-air, and the use key works as usual.
 - While you hold **Air Place Modifier**, each notch of the mouse wheel changes the placement distance by the scroll step instead of switching hotbar slots. The action bar shows the new distance with two decimals, for example `Placement Distance: 3.10`. The distance stays between the minimum and maximum distance and is saved, so it persists across game restarts.
 - Air placement needs a game mode that allows building, so it does nothing in spectator and adventure mode.
@@ -95,7 +96,7 @@ Build the mod:
 
 The jar is written to `build/libs/`.
 
-Run the client game tests, which start Minecraft and check air placement in singleplayer and on a local dedicated server, the outline, the distance adjustment and its limits, the key bindings, the configuration modes and screens, that every tooltip fits on the screen, the reset rules, the multiplayer modes, and the saved configuration:
+Run the client game tests, which start Minecraft and check air placement in singleplayer and on a local dedicated server, the outline, how many blocks one press places, the distance adjustment and its limits, the key bindings, the configuration modes and screens, that every tooltip fits on the screen, the reset rules, the multiplayer modes, and the saved configuration:
 
 ```bash
 ./gradlew runClientGameTest
@@ -151,6 +152,7 @@ The multiplayer tests start a local dedicated server, so the test setup in `buil
 
 - 按住**空中放置功能键**（默认为 `R`）。如果前方没有阻挡，视线前方放置距离处的方块会像准星指向的方块一样显示轮廓。按下使用键（默认为鼠标右键）即可把手中的方块放在那里。
 - 该模组本身不会放置方块。它会把显示轮廓的位置交给原版处理，就像你点击了这个位置朝向你的那个面一样，因此手中物品的作用、使用哪只手以及方块的朝向都由原版决定。
+- 按一次使用键，不会在刚放到空中的方块上紧接着再放一个。与 Accurate Block Placement（精准方块放置）等会在按住按键时加快放置的模组一起使用时也是如此。按住不放并看向其他空位，可以继续在空中放置；要贴着方块放置，请重新按一次使用键。
 - 如果有方块挡住，或者放置距离处有放置时不会被替换的东西（空气、水、熔岩和草等植物以外的任何东西），空中就不会显示轮廓，使用键也会照常工作。
 - 按住**空中放置功能键**时，鼠标滚轮每滚一格都会按滚轮步长改变放置距离，而不是切换快捷栏槽位。动作栏会以两位小数显示新的距离，例如 `放置距离：3.10`。距离始终保持在最近距离和最远距离之间，并且会被保存，所以重启游戏后依然保留。
 - 空中放置需要允许建造的游戏模式，因此在旁观模式和冒险模式下不起作用。
@@ -216,7 +218,7 @@ The multiplayer tests start a local dedicated server, so the test setup in `buil
 
 生成的 jar 文件位于 `build/libs/`。
 
-运行会启动 Minecraft 的客户端游戏测试，检查单人游戏和本地专用服务器上的空中放置、轮廓、距离调整及其限制、快捷键绑定、配置模式和界面、所有提示框能否完整显示在屏幕上、恢复默认规则、多人模式以及配置文件的保存情况：
+运行会启动 Minecraft 的客户端游戏测试，检查单人游戏和本地专用服务器上的空中放置、轮廓、按一次使用键放置的方块数量、距离调整及其限制、快捷键绑定、配置模式和界面、所有提示框能否完整显示在屏幕上、恢复默认规则、多人模式以及配置文件的保存情况：
 
 ```bash
 ./gradlew runClientGameTest
